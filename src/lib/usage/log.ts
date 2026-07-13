@@ -55,3 +55,18 @@ export async function withinDailyBudget(
   });
   return used < cap;
 }
+
+/** Monthly variant used by providers whose free allowance resets by SKU/month. */
+export async function withinMonthlyBudget(
+  provider: string,
+  envKey: string,
+): Promise<boolean> {
+  const cap = Number(process.env[envKey] ?? "0");
+  if (!cap) return true;
+  const now = new Date();
+  const since = new Date(now.getFullYear(), now.getMonth(), 1);
+  const used = await db.apiUsageLog.count({
+    where: { provider, cached: false, createdAt: { gte: since } },
+  });
+  return used < cap;
+}

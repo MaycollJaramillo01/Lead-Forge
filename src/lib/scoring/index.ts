@@ -10,6 +10,8 @@ export interface ScoreInput {
   hasHttps: boolean | null;
   cheapBuilder: boolean | null; // Wix/Weebly/GoDaddy/Squarespace basic
   lcpMs: number | null;
+  rating?: number | null;
+  reviewCount?: number | null;
   inCrux: boolean | null;
   highCompetition: boolean | null;
   businessStatus: string | null; // operational|closed|unknown
@@ -41,6 +43,8 @@ export function computePainScore(input: ScoreInput): ScoreResult {
     if (input.inCrux === false) b.notInCrux = 5;
   }
 
+  if (input.rating != null && input.rating < 4) b.lowRating = 8;
+  if (input.reviewCount != null && input.reviewCount < 10) b.fewReviews = 7;
   if (input.highCompetition === true) b.highCompetition = 5;
 
   const raw = Object.values(b).reduce((s, n) => s + n, 0);

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { neon } from "@neondatabase/serverless";
 import { CampaignForm } from "./campaign-form";
 import { NicheForm } from "./niche-form";
+import { GooglePlacesSearch } from "./google-places-search";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export default async function CampaignsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Campañas</h1>
+      <GooglePlacesSearch />
       <NicheForm />
       <CampaignForm />
 

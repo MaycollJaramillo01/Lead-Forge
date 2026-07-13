@@ -57,7 +57,16 @@ handler, Playwright SPA fallback.
 5. **Inngest** — `npx inngest-cli@latest dev` locally (points at
    `/api/inngest`); set `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` in prod.
 
-6. **Run**
+6. **Google Places (optional, live search)** — in Google Cloud, enable
+   [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/cloud-setup),
+   attach a billing account, create a server API key restricted to that API, and
+   set `GOOGLE_PLACES_API_KEY`. The configured field mask uses the Text Search
+   Enterprise SKU because it requests phone and website. Google currently includes
+   1,000 free Enterprise searches per month; LeadForge defaults to a 900-request
+   internal cap (`BUDGET_GOOGLE_PLACES_MONTHLY`) and at most three query variants per
+   search (`GOOGLE_PLACES_MAX_QUERIES`). Configure a Cloud Billing budget/alert too.
+
+7. **Run**
 
    ```bash
    npm run dev
@@ -87,10 +96,18 @@ The campaign fans out: Overpass discovers roofers in the Dallas admin area
 ## Compliance notes (see `src/lib/compliance`)
 
 - robots.txt is checked before any Cheerio HTML fetch.
-- Google Places / Yelp data must **not** be persisted (phase-2 stubs document this).
+- Google Places is a live-only explorer: Google Maps content is returned with
+  `Cache-Control: no-store`, visually attributed, and is not inserted into leads or
+  exposed through CSV export. Place IDs are the only Places values Google permits
+  storing indefinitely.
 - Persistable data: OSM (© OpenStreetMap contributors) / Foursquare / Census / own audits.
 - `source` + `captured_at` recorded on every `LeadSource` for traceability.
 - `DoNotContact` must be consulted before any export (enforced in M4 export job).
+
+The public pages `/legal/terms` and `/legal/privacy` cover the Google Maps terms and
+privacy references required for the optional Places integration. Google Business
+Profile API is intentionally not used: it manages listings owned by or authorized to
+the signed-in merchant and is not a public prospecting API.
 
 ## Secrets
 
