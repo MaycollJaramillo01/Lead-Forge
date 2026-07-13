@@ -44,32 +44,34 @@ export function CampaignForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-3 rounded-lg border border-border p-4 text-sm">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <select name="industry" required className="rounded border border-border px-2 py-1">
-          {INDUSTRIES.map((i) => (
-            <option key={i.slug} value={i.slug}>{i.name}</option>
-          ))}
-        </select>
-        <input name="state" placeholder="Estado (TX)" maxLength={2} className="rounded border border-border px-2 py-1" />
-        <input name="city" placeholder="Ciudad (Dallas)" className="rounded border border-border px-2 py-1" />
-        <input name="zip" placeholder="ZIP (75201)" className="rounded border border-border px-2 py-1" />
-        <input name="radiusKm" placeholder="Radio km (opcional)" className="rounded border border-border px-2 py-1" />
+    <form onSubmit={onSubmit} className="text-sm">
+      <div className="mb-7 max-w-2xl">
+        <p className="text-xs font-semibold tracking-[0.1em] text-primary">BÚSQUEDA GENERAL</p>
+        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Explora cualquier nicho por ubicación.</h2>
+        <p className="mt-3 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, estado o ZIP.</p>
       </div>
-      {error && <p className="text-red-600">{error}</p>}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <label className="sm:col-span-2 lg:col-span-1"><span className="mb-2 block text-xs font-semibold text-muted-foreground">Industria</span><select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none">
+            {INDUSTRIES.map((i) => <option key={i.slug} value={i.slug}>{i.name}</option>)}
+        </select></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder="Dallas" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input name="state" placeholder="TX" maxLength={2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">ZIP</span><input name="zip" placeholder="75201" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Radio</span><input name="radiusKm" placeholder="10 km" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+      </div>
+
+      {error && <p role="alert" className="mt-4 rounded-[0.7rem] bg-red-50 px-3 py-2 text-red-700">{error}</p>}
       {success && (
-        <p className="text-green-700">
-          ✓ {success.leadsCount} leads encontrados ·{" "}
-          <a href={`/leads?task=${success.taskId}`} className="underline">
-            Ver leads →
-          </a>
+        <p className="mt-4 rounded-[0.7rem] bg-[#edf4e5] px-3 py-2 text-[#31543f]">
+          {success.leadsCount} leads encontrados · <a href={`/leads?task=${success.taskId}`} className="font-semibold underline underline-offset-4">Revisar resultados</a>
         </p>
       )}
       <button
         disabled={submitting}
-        className="rounded bg-primary px-4 py-1.5 text-white disabled:opacity-50"
+        className="mt-6 min-h-12 rounded-[0.75rem] bg-foreground px-5 font-semibold text-white hover:-translate-y-0.5 hover:bg-primary active:translate-y-0 disabled:opacity-50"
       >
-        {submitting ? "Ejecutando… (puede tomar hasta 90 seg)" : "Nueva tarea de scraping"}
+        {submitting ? "Ejecutando búsqueda…" : "Crear búsqueda"}
       </button>
     </form>
   );

@@ -48,30 +48,30 @@ export function GooglePlacesSearch() {
   }
 
   return (
-    <section className="space-y-4 rounded-lg border border-border p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section>
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-sm font-medium">Explorador latino en Google Places</p>
-          <p className="mt-0.5 max-w-2xl text-xs text-muted-foreground">
-            Búsqueda en vivo con términos en español e inglés. Prioriza negocios activos,
-            con teléfono y sin sitio web; no confirma la identidad del propietario.
+          <p className="text-xs font-semibold tracking-[0.1em] text-primary">EXPLORACIÓN EN VIVO</p>
+          <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Amplía la cobertura con Google Places.</h2>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Consulta términos en español e inglés. Los resultados son temporales y no confirman la identidad del propietario.
           </p>
         </div>
-        <span className="rounded-full border border-border px-2 py-1 text-xs text-muted-foreground">
-          No guarda ni exporta resultados
+        <span className="border-l border-border pl-4 text-xs leading-5 text-muted-foreground">
+          Sesión efímera<br /><strong className="font-semibold text-foreground">sin guardado ni exportación</strong>
         </span>
       </div>
 
-      <form onSubmit={onSubmit} className="grid gap-2 text-sm md:grid-cols-[1.4fr_1fr_90px_120px_auto]">
-        <select name="industry" required className="rounded border border-border px-2 py-1.5">
+      <form onSubmit={onSubmit} className="mt-7 grid gap-3 text-sm md:grid-cols-[1.35fr_1fr_6rem_7rem_auto] md:items-end">
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Industria</span><select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none">
           {INDUSTRIES.map((industry) => (
             <option key={industry.slug} value={industry.slug}>{industry.name}</option>
           ))}
-        </select>
-        <input name="city" placeholder="Ciudad (Houston)" className="rounded border border-border px-2 py-1.5" />
-        <input name="state" placeholder="TX" maxLength={2} className="rounded border border-border px-2 py-1.5 uppercase" />
-        <input name="zip" placeholder="ZIP" inputMode="numeric" className="rounded border border-border px-2 py-1.5" />
-        <button disabled={loading} className="rounded bg-primary px-4 py-1.5 text-white disabled:opacity-50">
+        </select></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder="Houston" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input name="state" placeholder="TX" maxLength={2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">ZIP</span><input name="zip" placeholder="77002" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <button disabled={loading} className="min-h-12 rounded-[0.75rem] bg-foreground px-5 font-semibold text-white hover:-translate-y-0.5 hover:bg-primary disabled:opacity-50">
           {loading ? "Buscando…" : "Buscar en vivo"}
         </button>
       </form>
@@ -79,7 +79,7 @@ export function GooglePlacesSearch() {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {results.length > 0 && (
-        <div className="rounded-lg border border-border bg-muted/20 p-3">
+        <div className="mt-7 rounded-[1rem] border border-border bg-muted/25 p-4">
           <div className="mb-3 flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">{results.length} coincidencias temporales</p>
             <span translate="no" className="whitespace-nowrap text-xs font-normal text-[#5e5e5e]">

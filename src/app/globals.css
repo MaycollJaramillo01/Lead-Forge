@@ -3,27 +3,39 @@
 @tailwind utilities;
 
 :root {
-  --background: 220 33% 98%;
-  --foreground: 224 38% 12%;
-  --border: 220 22% 90%;
-  --muted: 222 28% 95%;
-  --muted-foreground: 220 10% 42%;
-  --primary: 229 76% 42%;
+  --background: 48 24% 96%;
+  --foreground: 145 19% 13%;
+  --border: 44 15% 86%;
+  --muted: 48 18% 92%;
+  --muted-foreground: 145 7% 42%;
+  --primary: 151 38% 31%;
   --destructive: 0 72% 51%;
 }
+
+html { scroll-behavior: smooth; }
 
 body {
   background: hsl(var(--background));
   color: hsl(var(--foreground));
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: Aptos, "Segoe UI Variable", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background-image:
+    radial-gradient(circle at 14% -8%, hsl(79 35% 88% / 0.55), transparent 27rem),
+    radial-gradient(circle at 92% 4%, hsl(36 42% 91% / 0.7), transparent 30rem);
+  background-attachment: fixed;
 }
+
+.font-display { font-family: Bahnschrift, "Arial Narrow", Aptos, sans-serif; }
+
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
 
 ::selection { background: hsl(var(--primary) / 0.16); }
 
-a, button, input, select {
-  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease,
-    box-shadow 160ms ease, opacity 160ms ease;
+a, button, input, select, textarea {
+  transition: border-color 200ms ease, background-color 200ms ease, color 200ms ease,
+    box-shadow 200ms ease, opacity 200ms ease, transform 200ms ease;
 }
 
 :focus-visible {
@@ -31,25 +43,29 @@ a, button, input, select {
   outline-offset: 2px;
 }
 
-.brand-logo {
-  position: relative;
-  display: block;
-  width: 190px;
-  height: 48px;
-  overflow: hidden;
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 100;
+  transform: translateY(-150%);
+  border-radius: 0.65rem;
+  background: hsl(var(--foreground));
+  color: white;
+  padding: 0.7rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.skip-link:focus { transform: translateY(0); }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+input, select, textarea {
+  color: hsl(var(--foreground));
 }
 
-.brand-logo img {
-  position: absolute;
-  top: -54px;
-  left: -14px;
-  width: 215px;
-  max-width: none;
-  height: auto;
-}
-
-.brand-logo-large { width: 230px; height: 58px; }
-.brand-logo-large img { top: -69px; left: -19px; width: 270px; }
+input::placeholder, textarea::placeholder { color: hsl(var(--muted-foreground) / 0.72); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

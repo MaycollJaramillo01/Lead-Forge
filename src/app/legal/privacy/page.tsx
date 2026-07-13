@@ -1,9 +1,14 @@
+import Link from "next/link";
+
 export const metadata = { title: "Privacidad · LeadForge" };
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-3xl space-y-5 px-6 py-12 text-sm leading-6">
-      <h1 className="text-2xl font-semibold">Aviso de privacidad</h1>
+    <main id="main-content" className="mx-auto max-w-3xl px-6 py-12 sm:py-20">
+      <Link href="/login" className="inline-flex rounded-lg bg-foreground px-3 py-2 font-display text-sm font-bold text-white">LF</Link>
+      <div className="mt-12 space-y-6 rounded-[1.5rem] border border-border bg-white/80 p-7 text-sm leading-7 shadow-[0_28px_80px_-60px_rgba(34,49,40,0.5)] sm:p-10">
+      <p className="text-xs font-bold tracking-[0.14em] text-primary">LEGAL / PRIVACIDAD</p>
+      <h1 className="font-display text-4xl font-semibold tracking-[-0.04em]">Aviso de privacidad</h1>
       <p>
         LeadForge procesa las búsquedas que introduce el usuario, los registros técnicos
         necesarios para seguridad y control de cuota, y los leads obtenidos de las fuentes
@@ -22,6 +27,7 @@ export default function PrivacyPage() {
         </a>.
       </p>
       <p className="text-xs text-muted-foreground">Última actualización: 12 de julio de 2026.</p>
+      </div>
     </main>
   );
 }

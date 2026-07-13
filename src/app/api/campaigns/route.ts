@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { neon } from "@neondatabase/serverless";
-import { runNormalTask, runYelpTask } from "@/lib/tasks/runner";
+import { runLatinoConstructionTask, runNormalTask, runYelpTask } from "@/lib/tasks/runner";
 import { z } from "zod";
 
 const db = neon(process.env.DATABASE_URL!);
@@ -13,7 +13,7 @@ const CreateSchema = z.object({
   zip: z.string().optional(),
   county: z.string().optional(),
   radiusKm: z.number().optional(),
-  provider: z.enum(["yelp", "overpass"]).default("overpass"),
+  provider: z.enum(["yelp", "overpass", "latino_construction"]).default("overpass"),
 });
 
 export async function POST(req: Request) {
@@ -36,7 +36,12 @@ export async function POST(req: Request) {
 
   try {
     let result;
-    if (d.provider === "yelp") {
+    if (d.provider === "latino_construction") {
+      if (!d.city || !d.state) {
+        return NextResponse.json({ error: "city and state are required" }, { status: 400 });
+      }
+      result = await runLatinoConstructionTask(d.city, d.state);
+    } else if (d.provider === "yelp") {
       result = await runYelpTask(keyword, location, 50);
     } else {
       result = await runNormalTask(keyword, location, d.industry, d.city ?? "", d.state ?? "");

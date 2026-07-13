@@ -1,9 +1,14 @@
+import Link from "next/link";
+
 export const metadata = { title: "Términos de uso · LeadForge" };
 
 export default function TermsPage() {
   return (
-    <main className="mx-auto max-w-3xl space-y-5 px-6 py-12 text-sm leading-6">
-      <h1 className="text-2xl font-semibold">Términos de uso</h1>
+    <main id="main-content" className="mx-auto max-w-3xl px-6 py-12 sm:py-20">
+      <Link href="/login" className="inline-flex rounded-lg bg-foreground px-3 py-2 font-display text-sm font-bold text-white">LF</Link>
+      <div className="mt-12 space-y-6 rounded-[1.5rem] border border-border bg-white/80 p-7 text-sm leading-7 shadow-[0_28px_80px_-60px_rgba(34,49,40,0.5)] sm:p-10">
+      <p className="text-xs font-bold tracking-[0.14em] text-primary">LEGAL / USO RESPONSABLE</p>
+      <h1 className="font-display text-4xl font-semibold tracking-[-0.04em]">Términos de uso</h1>
       <p>
         LeadForge es una herramienta interna de investigación comercial. El usuario
         es responsable de utilizar los datos de contacto de forma lícita y de respetar
@@ -20,6 +25,7 @@ export default function TermsPage() {
         y a los términos generales de Google.
       </p>
       <p className="text-xs text-muted-foreground">Última actualización: 12 de julio de 2026.</p>
+      </div>
     </main>
   );
 }

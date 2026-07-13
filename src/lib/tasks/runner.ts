@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { fetchYelpByKeyword } from "@/lib/providers/yelp";
 import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass";
 import axios from "axios";
+import { findLatinoSurnameSignal } from "@/lib/markets/latinoConstruction";
 
 const sql = () => neon(process.env.DATABASE_URL!);
 
@@ -10,6 +11,72 @@ export interface TaskResult {
   leadsCount: number;
   status: "completed" | "error";
   error?: string;
+}
+
+export async function runLatinoConstructionTask(
+  city: string,
+  state: string,
+): Promise<TaskResult> {
+  const db = sql();
+  const location = [city, state].filter(Boolean).join(", ");
+  const keyword = "construction · señal de apellido latino";
+
+  const [task] = await db`
+    INSERT INTO scrape_tasks (keyword, location, provider, status, sources)
+    VALUES (${keyword}, ${location}, 'overpass', 'running', ARRAY['openstreetmap'])
+    RETURNING id
+  `;
+  const taskId = task.id as string;
+
+  try {
+    const ql = buildOverpassQL("contractors", { industry: "contractors", city, state });
+    const endpoint = process.env.OVERPASS_ENDPOINT ?? "https://overpass-api.de/api/interpreter";
+    const response = await axios.post(
+      endpoint,
+      `data=${encodeURIComponent(ql)}`,
+      {
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        timeout: 90_000,
+      },
+    );
+
+    const matches = parseOverpassResponse(response.data, "contractors")
+      .map((lead) => ({ lead, signal: findLatinoSurnameSignal(lead.business_name) }))
+      .filter((candidate) => candidate.signal && !candidate.lead.website);
+
+    for (const { lead, signal } of matches) {
+      await db`
+        INSERT INTO leads (
+          task_id, source, name, phone, website,
+          street, city, region, postal_code, address,
+          category, keyword, location, country,
+          is_active, latitude, longitude
+        ) VALUES (
+          ${taskId}, 'openstreetmap', ${lead.business_name}, ${lead.phone}, '',
+          ${lead.address}, ${lead.city || city}, ${lead.state || state}, ${lead.zip}, ${lead.address},
+          ${`${lead.category} · señal: ${signal}`}, ${keyword}, ${location}, 'US',
+          true, ${lead.latitude ? parseFloat(lead.latitude) : null},
+          ${lead.longitude ? parseFloat(lead.longitude) : null}
+        )
+        ON CONFLICT DO NOTHING
+      `;
+    }
+
+    await db`
+      UPDATE scrape_tasks
+      SET status = 'completed', leads_count = ${matches.length}, finished_at = NOW()
+      WHERE id = ${taskId}
+    `;
+    return { taskId, leadsCount: matches.length, status: "completed" };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    await db`
+      UPDATE scrape_tasks
+      SET status = 'error', review_reason = ${error}, finished_at = NOW()
+      WHERE id = ${taskId}
+    `;
+    return { taskId, leadsCount: 0, status: "error", error };
+  }
 }
 
 // ─── Task: Yelp ──────────────────────────────────────────────────────────────

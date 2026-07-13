@@ -14,7 +14,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
-    "user:create": "tsx prisma/create-user.ts"
+    "user:create": "tsx prisma/create-user.ts",
+    "sweep:latino-construction": "tsx scripts/run-latino-construction-sweep.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
