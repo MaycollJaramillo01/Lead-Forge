@@ -95,7 +95,11 @@ export function LatinoConstructionSearch() {
         {error && <p role="alert" className="mt-4 rounded-[0.7rem] border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs leading-5 text-red-100">{error}</p>}
         {result && (
           <div className="mt-4 rounded-[0.8rem] border border-[#b8d49d]/20 bg-[#b8d49d]/10 p-3 text-sm">
-            <p className="font-semibold">{result.leadsCount} coincidencias guardadas</p>
+            <p className="font-semibold">
+              {result.leadsCount > 0
+                ? `${result.leadsCount} coincidencias guardadas`
+                : "Búsqueda completada sin resultados nuevos"}
+            </p>
             <Link href={`/leads?task=${result.taskId}`} className="mt-1 inline-flex items-center gap-1 text-xs text-[#dce9c9] hover:text-white">
               Revisar resultados <ArrowRight className="h-3.5 w-3.5" />
             </Link>

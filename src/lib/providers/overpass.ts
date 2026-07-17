@@ -7,8 +7,14 @@ import type {
   NormalizedLead,
 } from "./types";
 
-const ENDPOINT =
-  process.env.OVERPASS_ENDPOINT ?? "https://overpass-api.de/api/interpreter";
+const DEFAULT_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+] as const;
+
+function endpoints(): string[] {
+  return [...new Set([process.env.OVERPASS_ENDPOINT, ...DEFAULT_ENDPOINTS].filter(Boolean))] as string[];
+}
 
 interface OverpassElement {
   type: "node" | "way" | "relation";
@@ -118,44 +124,47 @@ export function parseOverpassResponse(
   return out;
 }
 
-async function postWithBackoff(ql: string, maxRetries = 4): Promise<OverpassResponse> {
-  let attempt = 0;
+async function postWithFallback(ql: string): Promise<OverpassResponse> {
   let lastStatus = 0;
-  // Overpass is rate-limited; back off on 429/504.
-  while (attempt <= maxRetries) {
+  let lastError: unknown;
+
+  // Public Overpass instances can rate-limit or reject an otherwise valid
+  // query. Move to the next instance instead of reporting a false zero.
+  for (const endpoint of endpoints()) {
     try {
       const res = await axios.post<OverpassResponse>(
-        ENDPOINT,
-        `data=${encodeURIComponent(ql)}`,
+        endpoint,
+        new URLSearchParams({ data: ql }).toString(),
         {
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            Accept: "application/json",
+            "User-Agent": "LeadForge/1.0 business-discovery",
+          },
           timeout: 90_000,
         },
       );
-      lastStatus = res.status;
       return res.data;
     } catch (err) {
       const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
       lastStatus = status;
-      if ((status === 429 || status === 504) && attempt < maxRetries) {
-        const waitMs = Math.min(2000 * 2 ** attempt, 30_000);
-        await new Promise((r) => setTimeout(r, waitMs));
-        attempt++;
-        continue;
-      }
+      lastError = err;
       await logUsage({ provider: "openstreetmap", endpoint: "interpreter", httpStatus: status });
-      throw err;
     }
   }
+
   await logUsage({ provider: "openstreetmap", endpoint: "interpreter", httpStatus: lastStatus });
-  throw new Error(`overpass: exhausted retries (last status ${lastStatus})`);
+  const detail = axios.isAxiosError(lastError) && lastError.message
+    ? `: ${lastError.message}`
+    : "";
+  throw new Error(`Overpass no está disponible (HTTP ${lastStatus || "sin respuesta"})${detail}`);
 }
 
 export const overpassProvider: DiscoveryProvider = {
   name: "openstreetmap",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
     const ql = buildOverpassQL(p.industry, p);
-    const json = await postWithBackoff(ql);
+    const json = await postWithFallback(ql);
     await logUsage({
       provider: "openstreetmap",
       endpoint: "interpreter",

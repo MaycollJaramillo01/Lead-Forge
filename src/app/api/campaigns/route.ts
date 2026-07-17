@@ -44,6 +44,12 @@ export async function POST(req: Request) {
     } else {
       result = await runNormalTask(keyword, location, d.industry, d.city ?? "", d.state ?? "");
     }
+    if (result.status === "error") {
+      return NextResponse.json(
+        { error: result.error ?? "La fuente de datos no respondió", taskId: result.taskId },
+        { status: 502 },
+      );
+    }
     return NextResponse.json({ taskId: result.taskId, leadsCount: result.leadsCount }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

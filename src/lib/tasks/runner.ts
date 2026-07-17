@@ -1,7 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 import { fetchYelpByKeyword } from "@/lib/providers/yelp";
-import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass";
-import axios from "axios";
+import { overpassProvider } from "@/lib/providers/overpass";
 import { findLatinoAudienceSignal } from "@/lib/markets/latinoConstruction";
 
 const sql = () => neon(process.env.DATABASE_URL!);
@@ -29,18 +28,12 @@ export async function runLatinoConstructionTask(
   const taskId = task.id as string;
 
   try {
-    const ql = buildOverpassQL("contractors", { industry: "contractors", city, state });
-    const endpoint = process.env.OVERPASS_ENDPOINT ?? "https://overpass-api.de/api/interpreter";
-    const response = await axios.post(
-      endpoint,
-      `data=${encodeURIComponent(ql)}`,
-      {
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        timeout: 90_000,
-      },
-    );
-
-    const matches = parseOverpassResponse(response.data, "contractors")
+    const discovered = await overpassProvider.discover({
+      industry: "contractors",
+      city,
+      state,
+    });
+    const matches = discovered
       .map((lead) => ({
         lead,
         signal: findLatinoAudienceSignal(
@@ -71,12 +64,19 @@ export async function runLatinoConstructionTask(
       `;
     }
 
+    const [saved] = await db`
+      SELECT COUNT(*)::int AS count
+      FROM leads
+      WHERE task_id = ${taskId}
+    `;
+    const savedCount = Number(saved.count);
+
     await db`
       UPDATE scrape_tasks
-      SET status = 'completed', leads_count = ${matches.length}, finished_at = NOW()
+      SET status = 'completed', leads_count = ${savedCount}, finished_at = NOW()
       WHERE id = ${taskId}
     `;
-    return { taskId, leadsCount: matches.length, status: "completed" };
+    return { taskId, leadsCount: savedCount, status: "completed" };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     await db`
@@ -165,20 +165,7 @@ export async function runNormalTask(
   const taskId = task.id as string;
 
   try {
-    const ql = buildOverpassQL(industry, { industry, city, state });
-    const endpoint =
-      process.env.OVERPASS_ENDPOINT ?? "https://overpass-api.de/api/interpreter";
-
-    const res = await axios.post(
-      endpoint,
-      `data=${encodeURIComponent(ql)}`,
-      {
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        timeout: 90_000,
-      },
-    );
-
-    const leads = parseOverpassResponse(res.data, industry);
+    const leads = await overpassProvider.discover({ industry, city, state });
 
     // Filter: only businesses without website (matching task intent)
     const noWebsite = leads.filter((l) => !l.website);
