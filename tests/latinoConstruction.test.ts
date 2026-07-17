@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  findLatinoSurnameSignal,
+  findLatinoAudienceSignal,
   marketsForSweep,
 } from "@/lib/markets/latinoConstruction";
 
 describe("latino construction targeting", () => {
-  it("matches complete surname tokens and normalizes accents", () => {
-    expect(findLatinoSurnameSignal("García & Sons Construction")).toBe("garcia");
-    expect(findLatinoSurnameSignal("Hernandez Roofing LLC")).toBe("hernandez");
-    expect(findLatinoSurnameSignal("Martinez Custom Homes")).toBe("martinez");
+  it("matches explicit public audience and Spanish-language signals", () => {
+    expect(findLatinoAudienceSignal("Contratistas Latinos LLC")).toBe("señal pública: latino");
+    expect(findLatinoAudienceSignal("ABC Builders", { "description:es": "Hablamos español" }))
+      .toBe("señal pública: hablamos espanol");
+    expect(findLatinoAudienceSignal("Remodelación del Sol")).toBe("nombre comercial en español: remodelacion");
   });
 
-  it("does not match a surname fragment or assert unrelated names", () => {
-    expect(findLatinoSurnameSignal("Garciatech Builders")).toBeNull();
-    expect(findLatinoSurnameSignal("Oak & Stone Construction")).toBeNull();
+  it("does not infer ethnicity from a surname or an unrelated name", () => {
+    expect(findLatinoAudienceSignal("Garcia & Sons Construction")).toBeNull();
+    expect(findLatinoAudienceSignal("Oak & Stone Construction")).toBeNull();
   });
 
   it("rotates four distinct markets per run", () => {

@@ -4,8 +4,6 @@ import { neon } from "@neondatabase/serverless";
 import { runYelpTask, runNormalTask } from "@/lib/tasks/runner";
 import { z } from "zod";
 
-const db = neon(process.env.DATABASE_URL!);
-
 const CreateTaskSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("yelp"),
@@ -58,6 +56,7 @@ export async function POST(req: Request) {
 export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const db = neon(process.env.DATABASE_URL!);
 
   const tasks = await db`
     SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at

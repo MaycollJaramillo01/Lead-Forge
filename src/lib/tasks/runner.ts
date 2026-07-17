@@ -2,7 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { fetchYelpByKeyword } from "@/lib/providers/yelp";
 import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass";
 import axios from "axios";
-import { findLatinoSurnameSignal } from "@/lib/markets/latinoConstruction";
+import { findLatinoAudienceSignal } from "@/lib/markets/latinoConstruction";
 
 const sql = () => neon(process.env.DATABASE_URL!);
 
@@ -19,7 +19,7 @@ export async function runLatinoConstructionTask(
 ): Promise<TaskResult> {
   const db = sql();
   const location = [city, state].filter(Boolean).join(", ");
-  const keyword = "construction · señal de apellido latino";
+  const keyword = "construction · mercado latino prioritario";
 
   const [task] = await db`
     INSERT INTO scrape_tasks (keyword, location, provider, status, sources)
@@ -41,8 +41,17 @@ export async function runLatinoConstructionTask(
     );
 
     const matches = parseOverpassResponse(response.data, "contractors")
-      .map((lead) => ({ lead, signal: findLatinoSurnameSignal(lead.business_name) }))
-      .filter((candidate) => candidate.signal && !candidate.lead.website);
+      .map((lead) => ({
+        lead,
+        signal: findLatinoAudienceSignal(
+          lead.business_name,
+          lead.raw_tags as Record<string, unknown>,
+        ),
+      }))
+      .sort((a, b) =>
+        Number(Boolean(b.signal)) - Number(Boolean(a.signal)) ||
+        Number(!b.lead.website) - Number(!a.lead.website),
+      );
 
     for (const { lead, signal } of matches) {
       await db`
@@ -52,9 +61,9 @@ export async function runLatinoConstructionTask(
           category, keyword, location, country,
           is_active, latitude, longitude
         ) VALUES (
-          ${taskId}, 'openstreetmap', ${lead.business_name}, ${lead.phone}, '',
+            ${taskId}, 'openstreetmap', ${lead.business_name}, ${lead.phone}, ${lead.website || ''},
           ${lead.address}, ${lead.city || city}, ${lead.state || state}, ${lead.zip}, ${lead.address},
-          ${`${lead.category} · señal: ${signal}`}, ${keyword}, ${location}, 'US',
+            ${`${lead.category} · ${signal ?? "mercado latino prioritario"}`}, ${keyword}, ${location}, 'US',
           true, ${lead.latitude ? parseFloat(lead.latitude) : null},
           ${lead.longitude ? parseFloat(lead.longitude) : null}
         )

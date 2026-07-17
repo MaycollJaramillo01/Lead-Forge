@@ -2,11 +2,10 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { neon } from "@neondatabase/serverless";
 
-const db = neon(process.env.DATABASE_URL!);
-
 export async function GET(req: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const db = neon(process.env.DATABASE_URL!);
 
   const url = new URL(req.url);
   const sp = Object.fromEntries(url.searchParams.entries());

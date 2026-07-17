@@ -3,7 +3,6 @@ import { neon } from "@neondatabase/serverless";
 import { ArrowRight, CheckCircle2, Clock3, Layers3, Plus, UsersRound, Zap } from "lucide-react";
 
 export const dynamic = "force-dynamic";
-const db = neon(process.env.DATABASE_URL!);
 
 const STATUS: Record<string, { label: string; className: string }> = {
   completed: { label: "Completado", className: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
@@ -13,6 +12,7 @@ const STATUS: Record<string, { label: string; className: string }> = {
 };
 
 export default async function DashboardPage() {
+  const db = neon(process.env.DATABASE_URL!);
   const [[stats], nicheRows, dayRows, recentTasks] = await Promise.all([
     db`SELECT
       (SELECT COUNT(*)::int FROM leads) AS total_leads,

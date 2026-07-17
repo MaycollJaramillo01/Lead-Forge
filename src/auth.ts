@@ -3,10 +3,15 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { neon } from "@neondatabase/serverless";
 
-// Initialize once at module level — not inside the callback
-const sql = neon(
-  process.env.DIRECT_URL ?? process.env.DATABASE_URL ?? ""
-);
+let sqlClient: ReturnType<typeof neon> | null = null;
+
+function getSql(): ReturnType<typeof neon> {
+  if (sqlClient) return sqlClient;
+  const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is not configured");
+  sqlClient = neon(connectionString);
+  return sqlClient;
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
@@ -24,13 +29,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!email || !password) return null;
 
         try {
+          const sql = getSql();
           const rows = await sql`
             SELECT id, email, name, password_hash
             FROM users
             WHERE email = ${email}
               AND approved = true
             LIMIT 1
-          `;
+          ` as Array<Record<string, unknown>>;
 
           const user = rows[0];
           if (!user?.password_hash) return null;

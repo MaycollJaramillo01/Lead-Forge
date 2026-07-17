@@ -24,27 +24,56 @@ export const LATINO_CONSTRUCTION_MARKETS: PriorityMarket[] = [
   { city: "Chicago", state: "IL", region: "Midwest" },
 ];
 
-const SURNAME_SIGNALS = [
-  "aguilar", "alvarez", "castillo", "chavez", "cruz", "diaz", "flores",
-  "garcia", "gomez", "gonzalez", "gutierrez", "hernandez", "jimenez",
-  "lopez", "martinez", "mendoza", "morales", "ortiz", "perez", "ramirez",
-  "ramos", "reyes", "rivera", "rodriguez", "romero", "ruiz", "sanchez",
-  "silva", "torres", "vargas", "vasquez",
-] as const;
-
-function normalizeTokens(value: string): string[] {
+function normalizeText(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter(Boolean);
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
-/** Returns the matched surname token as a weak targeting signal, never proof. */
-export function findLatinoSurnameSignal(businessName: string): string | null {
-  const tokens = new Set(normalizeTokens(businessName));
-  return SURNAME_SIGNALS.find((surname) => tokens.has(surname)) ?? null;
+const EXPLICIT_AUDIENCE_SIGNALS = [
+  "latino",
+  "latina",
+  "hispanic",
+  "hispano",
+  "se habla espanol",
+  "hablamos espanol",
+] as const;
+
+const SPANISH_TRADE_SIGNALS = [
+  "construccion",
+  "contratista",
+  "remodelacion",
+  "techado",
+  "plomeria",
+  "pintura",
+] as const;
+
+/**
+ * Finds public audience/language signals without inferring an owner's ethnicity
+ * from their name. The result describes the marketing evidence, not identity.
+ */
+export function findLatinoAudienceSignal(
+  businessName: string,
+  rawTags: Record<string, unknown> = {},
+): string | null {
+  const publicText = normalizeText([
+    businessName,
+    rawTags["name:es"],
+    rawTags.description,
+    rawTags["description:es"],
+    rawTags.language,
+  ].filter(Boolean).join(" "));
+
+  const explicit = EXPLICIT_AUDIENCE_SIGNALS.find((signal) => publicText.includes(signal));
+  if (explicit) return `señal pública: ${explicit}`;
+  if (rawTags["name:es"] || rawTags["description:es"] || /\b(?:es|spa|spanish)\b/.test(publicText)) {
+    return "contenido público en español";
+  }
+  const trade = SPANISH_TRADE_SIGNALS.find((signal) => publicText.includes(signal));
+  return trade ? `nombre comercial en español: ${trade}` : null;
 }
 
 /** Rotate four cities per run so every market is covered in a nine-day cycle. */

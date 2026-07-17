@@ -44,18 +44,18 @@ export function LatinoConstructionSearch() {
           <ScanSearch className="h-4 w-4" strokeWidth={1.8} /> FLUJO PRIORITARIO
         </div>
         <h2 className="mt-4 max-w-2xl font-display text-3xl font-semibold leading-[1.05] tracking-[-0.045em] sm:text-4xl">
-          Contratistas locales con señales de apellidos latinos.
+          Contratistas para mercados de audiencia latina.
         </h2>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Explora negocios de construcción en mercados de alta presencia latina, conserva solo
-          nombres con una señal de apellido completa y prioriza empresas sin sitio web.
+          Explora negocios de construcción en mercados de alta presencia latina y destaca señales
+          públicas en español o de autoidentificación. No infiere la identidad del propietario.
         </p>
 
         <div className="mt-7 grid gap-3 sm:grid-cols-3">
           {[
             ["01", "Mercado", "Ciudades ACS prioritarias"],
-            ["02", "Señal", "Apellido como indicio, no identidad"],
-            ["03", "Dolor digital", "Sin sitio web registrado"],
+            ["02", "Señal", "Idioma o audiencia declarada públicamente"],
+            ["03", "Oportunidad", "Contacto y presencia digital revisables"],
           ].map(([step, label, copy]) => (
             <div key={step} className="border-l border-border pl-4">
               <p className="font-mono text-[11px] text-primary">{step}</p>

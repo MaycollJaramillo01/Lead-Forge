@@ -2,12 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
 import { ArrowLeft, Database, ExternalLink, Globe2, MapPin, Phone } from "lucide-react";
+import { inspectWhatsAppNumber } from "@/lib/contact/whatsapp";
+import { ContactActions } from "./contact-actions";
 
 export const dynamic = "force-dynamic";
-const db = neon(process.env.DATABASE_URL!);
-
 export default async function LeadDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const db = neon(process.env.DATABASE_URL!);
   const [lead] = await db`
     SELECT l.*, t.keyword, t.provider
     FROM leads l LEFT JOIN scrape_tasks t ON t.id = l.task_id
@@ -16,6 +17,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
   if (!lead) notFound();
 
   const address = [lead.street, lead.city, lead.region, lead.postal_code].filter(Boolean).join(", ");
+  const whatsapp = inspectWhatsAppNumber(lead.phone ? String(lead.phone) : null);
 
   return (
     <div className="space-y-7">
@@ -46,6 +48,12 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
             <Row label="País" value={lead.country} />
             <Row label="Estado comercial" value={lead.is_active ? "Activo" : "Sin confirmar"} />
           </dl>
+          <ContactActions
+            leadId={String(lead.id)}
+            website={lead.website ? String(lead.website) : null}
+            initialEmail={lead.email ? String(lead.email) : null}
+            whatsapp={whatsapp}
+          />
         </section>
 
         <section className="rounded-[1.2rem] bg-[#17231c] p-5 text-white sm:p-6">

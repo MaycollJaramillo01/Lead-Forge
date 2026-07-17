@@ -4,8 +4,6 @@ import { CampaignWorkspace } from "./campaign-workspace";
 
 export const dynamic = "force-dynamic";
 
-const db = neon(process.env.DATABASE_URL!);
-
 const STATUS_LABEL: Record<string, string> = {
   completed: "Completado",
   running:   "Ejecutando",
@@ -14,6 +12,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function CampaignsPage() {
+  const db = neon(process.env.DATABASE_URL!);
   const tasks = await db`
     SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes
     FROM scrape_tasks

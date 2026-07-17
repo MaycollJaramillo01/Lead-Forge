@@ -3,13 +3,13 @@ import { neon } from "@neondatabase/serverless";
 import { ArrowRight, Download, Filter, Search } from "lucide-react";
 
 export const dynamic = "force-dynamic";
-const db = neon(process.env.DATABASE_URL!);
 
 export default async function LeadsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  const db = neon(process.env.DATABASE_URL!);
   const sp = await searchParams;
   const conditions: string[] = [];
   const values: unknown[] = [];

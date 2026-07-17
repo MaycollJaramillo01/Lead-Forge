@@ -23,7 +23,11 @@ Implemented: **M1** (foundation) + **M2** (discovery) + the **M3** scoring core.
 - Overpass (no key) + Geoapify adapters; PageSpeed / CrUX / Census / Hunter wired
 - pain score (§9) + pg_trgm fuzzy dedupe + robots.txt-aware Cheerio audit
 - `/leads`, `/campaigns` dashboard; REST under `/api`
-- 26 unit tests (scoring, normalize, Overpass, audit parsers) — run with no creds
+- Public-email discovery from a business website (homepage + linked contact pages,
+  robots-aware) and `wa.me` contact links for valid E.164 phone formats
+- Latino-audience targeting uses priority markets and public Spanish-language or
+  self-identification signals; it does not infer an owner's ethnicity from surnames
+- 36 unit tests (scoring, normalize, Overpass, audit/contact parsers) — run with no creds
 
 Not yet built (M4–M5): Census markets UI, CSV/Sheets/GoHighLevel export,
 DoNotContact enforcement in export, budget-guard auto-degrade UI, reaudit cron
@@ -102,7 +106,14 @@ The campaign fans out: Overpass discovers roofers in the Dallas admin area
   storing indefinitely.
 - Persistable data: OSM (© OpenStreetMap contributors) / Foursquare / Census / own audits.
 - `source` + `captured_at` recorded on every `LeadSource` for traceability.
-- `DoNotContact` must be consulted before any export (enforced in M4 export job).
+- `DoNotContact` must be consulted before any outreach/export; the current CSV
+  route does not enforce it yet and must not be treated as outreach-ready.
+- `wa.me` does not expose whether a number is registered. LeadForge labels the
+  account status as unconfirmed; reliable confirmation requires an official
+  WhatsApp Business Platform delivery status and must not be used to send
+  unsolicited validation messages.
+- Email discovery only reads addresses explicitly published on the business's own
+  public website and records the source page for human review.
 
 The public pages `/legal/terms` and `/legal/privacy` cover the Google Maps terms and
 privacy references required for the optional Places integration. Google Business
