@@ -34,7 +34,7 @@ export default function MarketsPage() {
         </div>
       </section>
 
-      <p className="max-w-3xl text-xs leading-5 text-muted-foreground">La presencia demográfica ayuda a priorizar mercados; una coincidencia de apellido es solo una señal de búsqueda y nunca confirma el origen o identidad de una persona.</p>
+      <p className="max-w-3xl text-xs leading-5 text-muted-foreground">La presencia demográfica ayuda a priorizar mercados. Las señales públicas de idioma o audiencia sirven para ordenar oportunidades y nunca confirman el origen o identidad del propietario.</p>
     </div>
   );
 }

@@ -1,7 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  MapPin,
+  Search,
+  TrendingUp,
+} from "lucide-react";
 import { INDUSTRIES } from "@/lib/industry/map";
+import type { MarketRecommendation } from "@/lib/markets/recommendations";
 
 interface PlaceResult {
   source_id: string;
@@ -13,102 +23,247 @@ interface PlaceResult {
   raw_tags: { googleMapsUri?: string };
 }
 
-export function GooglePlacesSearch() {
+interface SearchError {
+  title: string;
+  message: string;
+}
+
+function friendlyError(value: unknown): SearchError {
+  const message = value instanceof Error ? value.message : String(value);
+  if (/referer|API_KEY_HTTP_REFERRER_BLOCKED/i.test(message)) {
+    return {
+      title: "Google bloqueó la llave actual",
+      message:
+        "La búsqueda está lista, pero la clave está restringida para navegador. Usa una clave de servidor limitada a Places API (New).",
+    };
+  }
+  if (/GOOGLE_PLACES_API_KEY/i.test(message)) {
+    return {
+      title: "Falta conectar Google Places",
+      message: "Configura una clave de servidor para activar esta búsqueda.",
+    };
+  }
+  if (/billing/i.test(message)) {
+    return {
+      title: "Google requiere facturación activa",
+      message: "Activa la facturación del proyecto de Google Cloud y vuelve a intentar.",
+    };
+  }
+  if (/safety limit/i.test(message)) {
+    return {
+      title: "Límite mensual alcanzado",
+      message: "LeadForge pausó Google Places para evitar cargos adicionales.",
+    };
+  }
+  return { title: "No pudimos completar la búsqueda", message };
+}
+
+export function GooglePlacesSearch({
+  markets,
+}: {
+  markets: MarketRecommendation[];
+}) {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SearchError | null>(null);
   const [results, setResults] = useState<PlaceResult[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [manualLocation, setManualLocation] = useState(false);
+  const [selectedKey, setSelectedKey] = useState(markets[0]?.key ?? "");
+
+  const selectedMarket = useMemo(
+    () => markets.find((market) => market.key === selectedKey) ?? markets[0],
+    [markets, selectedKey],
+  );
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError(null);
     setResults([]);
+    setHasSearched(false);
+
     const form = new FormData(event.currentTarget);
-    const body = Object.fromEntries(
-      ["industry", "city", "state", "zip"]
-        .map((key) => [key, String(form.get(key) ?? "").trim()])
-        .filter(([, value]) => value),
-    );
+    const body = {
+      industry: String(form.get("industry") ?? "").trim(),
+      city: manualLocation
+        ? String(form.get("city") ?? "").trim()
+        : selectedMarket?.city ?? "",
+      state: manualLocation
+        ? String(form.get("state") ?? "").trim().toUpperCase()
+        : selectedMarket?.state ?? "",
+      zip: manualLocation ? String(form.get("zip") ?? "").trim() : "",
+    };
 
     try {
       const response = await fetch("/api/google-places/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(Object.fromEntries(Object.entries(body).filter(([, value]) => value))),
         cache: "no-store",
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "No se pudo consultar Google Places");
       setResults(data.results ?? []);
+      setHasSearched(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(friendlyError(cause));
     } finally {
       setLoading(false);
     }
   }
 
+  if (!selectedMarket) {
+    return <p className="text-sm text-muted-foreground">No hay mercados configurados.</p>;
+  }
+
   return (
     <section>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.1em] text-primary">EXPLORACIÓN EN VIVO</p>
-          <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Amplía la cobertura con Google Places.</h2>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Consulta términos en español e inglés. Los resultados son temporales y no confirman la identidad del propietario.
-          </p>
-        </div>
-        <span className="border-l border-border pl-4 text-xs leading-5 text-muted-foreground">
-          Sesión efímera<br /><strong className="font-semibold text-foreground">sin guardado ni exportación</strong>
-        </span>
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+        <article className="relative overflow-hidden rounded-[1.2rem] bg-[#e9f0df] p-5 sm:p-7">
+          <div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-[#b8d49d]/35 blur-3xl" />
+          <div className="relative">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="flex items-center gap-2 text-xs font-semibold tracking-[0.09em] text-[#31543f]">
+                  <TrendingUp className="h-4 w-4" strokeWidth={1.8} /> MEJOR SIGUIENTE MERCADO
+                </p>
+                <h2 className="mt-4 text-balance font-display text-4xl font-semibold leading-none tracking-[-0.055em] text-[#17231c] sm:text-5xl">
+                  {selectedMarket.city}, <span className="text-[#50715c]">{selectedMarket.state}</span>
+                </h2>
+                <p className="mt-3 text-sm text-[#52645a]">
+                  {selectedMarket.evidence === "live"
+                    ? "Recomendación calculada con los datos actuales de LeadForge."
+                    : "Punto de partida mientras LeadForge reúne historial local."}
+                </p>
+              </div>
+              <div className="min-w-24 border-l border-[#31543f]/20 pl-4 text-right">
+                <p className="font-mono text-4xl font-semibold tabular-nums tracking-[-0.06em] text-[#17231c]">
+                  {selectedMarket.score}
+                </p>
+                <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#52645a]">
+                  oportunidad
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-7 grid gap-2 sm:grid-cols-2">
+              {selectedMarket.reasons.slice(0, 4).map((reason) => (
+                <p key={reason} className="flex items-start gap-2 text-sm leading-5 text-[#31543f]">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} /> {reason}
+                </p>
+              ))}
+            </div>
+          </div>
+        </article>
+
+        <aside className="rounded-[1.2rem] bg-[#17231c] p-5 text-white sm:p-6">
+          <p className="text-xs font-semibold tracking-[0.09em] text-[#b8d49d]">SIGUIENTES OPCIONES</p>
+          <div className="mt-5 divide-y divide-white/10">
+            {markets.slice(0, 4).map((market) => (
+              <button
+                key={market.key}
+                type="button"
+                onClick={() => {
+                  setSelectedKey(market.key);
+                  setManualLocation(false);
+                }}
+                className="group flex min-h-14 w-full items-center gap-3 py-3 text-left transition hover:translate-x-1"
+              >
+                <span className="w-6 font-mono text-xs text-white/35">{String(market.rank).padStart(2, "0")}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{market.city}, {market.state}</span>
+                  <span className="mt-0.5 block text-xs text-white/40">Índice {market.score}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 text-white/25 group-hover:text-[#dce9c9]" />
+              </button>
+            ))}
+          </div>
+        </aside>
       </div>
 
-      <form onSubmit={onSubmit} className="mt-7 grid gap-3 text-sm md:grid-cols-[1.35fr_1fr_6rem_7rem_auto] md:items-end">
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Industria</span><select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none">
-          {INDUSTRIES.map((industry) => (
-            <option key={industry.slug} value={industry.slug}>{industry.name}</option>
-          ))}
-        </select></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder="Houston" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input name="state" placeholder="TX" maxLength={2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">ZIP</span><input name="zip" placeholder="77002" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
-        <button disabled={loading} className="min-h-12 rounded-[0.75rem] bg-foreground px-5 font-semibold text-white hover:-translate-y-0.5 hover:bg-primary disabled:opacity-50">
-          {loading ? "Buscando…" : "Buscar en vivo"}
-        </button>
+      <form onSubmit={onSubmit} className="mt-6 rounded-[1.1rem] border border-border bg-white/70 p-4 sm:p-5">
+        <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+          <label>
+            <span className="mb-2 block text-xs font-semibold text-muted-foreground">¿Qué servicio quieres vender?</span>
+            <select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10">
+              {INDUSTRIES.map((industry) => (
+                <option key={industry.slug} value={industry.slug}>{industry.name}</option>
+              ))}
+            </select>
+          </label>
+
+          {manualLocation ? (
+            <div className="grid grid-cols-[1fr_5rem_6.5rem] gap-2">
+              <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" required placeholder="Houston" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10" /></label>
+              <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input name="state" required placeholder="TX" maxLength={2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10" /></label>
+              <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">ZIP</span><input name="zip" placeholder="77002" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10" /></label>
+            </div>
+          ) : (
+            <label>
+              <span className="mb-2 block text-xs font-semibold text-muted-foreground">Mercado recomendado</span>
+              <select value={selectedKey} onChange={(event) => setSelectedKey(event.target.value)} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none focus:ring-4 focus:ring-primary/10">
+                {markets.map((market) => (
+                  <option key={market.key} value={market.key}>#{market.rank} · {market.city}, {market.state} · índice {market.score}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <button disabled={loading} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[0.75rem] bg-foreground px-5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:bg-primary active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50">
+            <Search className="h-4 w-4" strokeWidth={1.8} />
+            {loading ? "Buscando negocios…" : "Buscar negocios"}
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
+          <button type="button" onClick={() => setManualLocation((value) => !value)} className="inline-flex min-h-9 items-center gap-1 font-semibold text-foreground hover:text-primary">
+            <MapPin className="h-3.5 w-3.5" /> {manualLocation ? "Usar recomendación" : "Buscar otra ciudad"}
+          </button>
+          <span>Resultados temporales de Google Maps · no se guardan ni exportan</span>
+        </div>
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <div role="alert" className="mt-4 grid gap-3 rounded-[0.9rem] border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:grid-cols-[auto_1fr]">
+          <AlertTriangle className="mt-0.5 h-5 w-5" strokeWidth={1.8} />
+          <div>
+            <p className="text-sm font-semibold">{error.title}</p>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-amber-900/75">{error.message}</p>
+          </div>
+        </div>
+      )}
+
+      {hasSearched && results.length === 0 && (
+        <div className="mt-5 rounded-[1rem] border border-dashed border-border px-6 py-10 text-center">
+          <p className="font-display text-xl font-semibold">No aparecieron coincidencias.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Prueba el siguiente mercado recomendado o una industria más amplia.</p>
+        </div>
+      )}
 
       {results.length > 0 && (
-        <div className="mt-7 rounded-[1rem] border border-border bg-muted/25 p-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">{results.length} coincidencias temporales</p>
-            <span translate="no" className="whitespace-nowrap text-xs font-normal text-[#5e5e5e]">
-              Google Maps
-            </span>
+        <div className="mt-6">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="font-display text-2xl font-semibold tracking-[-0.035em]">{results.length} negocios para revisar</p>
+              <p className="mt-1 text-sm text-muted-foreground">Primero aparecen los que combinan dolor digital y contacto disponible.</p>
+            </div>
+            <span translate="no" className="text-xs text-muted-foreground">Google Maps</span>
           </div>
-          <div className="grid gap-2 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2">
             {results.map((place) => (
-              <article key={place.source_id} className="rounded-md border border-border bg-background p-3 text-sm">
+              <article key={place.source_id} className="rounded-[0.95rem] border border-border bg-white/70 p-4 transition hover:-translate-y-0.5 hover:border-primary/35">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-medium">{place.business_name}</p>
-                    <p className="text-xs text-muted-foreground">{place.category}</p>
+                    <p className="font-semibold">{place.business_name}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{place.category}</p>
                   </div>
-                  {!place.website && (
-                    <span className="whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                      Sin sitio
-                    </span>
-                  )}
+                  {!place.website && <span className="rounded-[0.35rem] bg-[#e9f0df] px-2 py-1 text-[11px] font-semibold text-[#31543f]">Sin sitio</span>}
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">{place.address}</p>
-                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                  {place.phone && <a href={`tel:${place.phone}`} className="underline underline-offset-2">{place.phone}</a>}
-                  {place.website && <a href={place.website} target="_blank" rel="noreferrer" className="underline underline-offset-2">Sitio web</a>}
-                  {place.raw_tags.googleMapsUri && (
-                    <a href={place.raw_tags.googleMapsUri} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                      Ver en Google Maps
-                    </a>
-                  )}
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">{place.address}</p>
+                <div className="mt-4 flex flex-wrap gap-3 text-xs font-semibold">
+                  {place.phone && <a href={`tel:${place.phone}`} className="text-primary hover:text-foreground">{place.phone}</a>}
+                  {place.website && <a href={place.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:text-foreground">Sitio <ArrowUpRight className="h-3.5 w-3.5" /></a>}
+                  {place.raw_tags.googleMapsUri && <a href={place.raw_tags.googleMapsUri} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:text-foreground">Maps <ArrowUpRight className="h-3.5 w-3.5" /></a>}
                 </div>
               </article>
             ))}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { neon } from "@neondatabase/serverless";
+import { rankMarketRecommendations } from "@/lib/markets/recommendations";
 import { CampaignWorkspace } from "./campaign-workspace";
 
 export const dynamic = "force-dynamic";
@@ -13,12 +14,61 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default async function CampaignsPage() {
   const db = neon(process.env.DATABASE_URL!);
-  const tasks = await db`
-    SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes
-    FROM scrape_tasks
-    ORDER BY created_at DESC
-    LIMIT 100
-  `;
+  const [tasks, leadMarketRows, taskMarketRows] = await Promise.all([
+    db`
+      SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes
+      FROM scrape_tasks
+      ORDER BY created_at DESC
+      LIMIT 100
+    `,
+    db`
+      SELECT
+        TRIM(city) AS city,
+        UPPER(TRIM(region)) AS state,
+        COUNT(*)::int AS total_leads,
+        COUNT(*) FILTER (WHERE NULLIF(TRIM(website), '') IS NULL)::int AS no_website,
+        COUNT(*) FILTER (WHERE NULLIF(TRIM(phone), '') IS NOT NULL)::int AS with_phone,
+        COUNT(*) FILTER (
+          WHERE NULLIF(TRIM(website), '') IS NULL
+            AND NULLIF(TRIM(phone), '') IS NOT NULL
+        )::int AS qualified_leads,
+        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS recent_leads
+      FROM leads
+      WHERE NULLIF(TRIM(city), '') IS NOT NULL
+        AND NULLIF(TRIM(region), '') IS NOT NULL
+      GROUP BY TRIM(city), UPPER(TRIM(region))
+    `,
+    db`
+      SELECT
+        TRIM(SPLIT_PART(location, ',', 1)) AS city,
+        UPPER(TRIM(SPLIT_PART(location, ',', 2))) AS state,
+        COUNT(*) FILTER (WHERE status = 'completed')::int AS completed_searches,
+        COALESCE(AVG(leads_count) FILTER (WHERE status = 'completed'), 0)::float AS average_leads
+      FROM scrape_tasks
+      WHERE location LIKE '%,%'
+      GROUP BY
+        TRIM(SPLIT_PART(location, ',', 1)),
+        UPPER(TRIM(SPLIT_PART(location, ',', 2)))
+    `,
+  ]);
+
+  const recommendations = rankMarketRecommendations(
+    leadMarketRows.map((row) => ({
+      city: String(row.city),
+      state: String(row.state),
+      totalLeads: Number(row.total_leads),
+      noWebsite: Number(row.no_website),
+      withPhone: Number(row.with_phone),
+      qualifiedLeads: Number(row.qualified_leads),
+      recentLeads: Number(row.recent_leads),
+    })),
+    taskMarketRows.map((row) => ({
+      city: String(row.city),
+      state: String(row.state),
+      completedSearches: Number(row.completed_searches),
+      averageLeads: Number(row.average_leads),
+    })),
+  );
 
   return (
     <div className="space-y-9">
@@ -33,7 +83,7 @@ export default async function CampaignsPage() {
         </div>
       </header>
 
-      <CampaignWorkspace />
+      <CampaignWorkspace marketRecommendations={recommendations} />
 
       <section className="overflow-hidden rounded-[1.25rem] border border-border bg-white/70">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-5 sm:px-6">

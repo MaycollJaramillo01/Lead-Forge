@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { MarketRecommendation } from "@/lib/markets/recommendations";
 import { CampaignForm } from "./campaign-form";
 import { GooglePlacesSearch } from "./google-places-search";
 import { LatinoConstructionSearch } from "./latino-construction-search";
@@ -8,15 +9,19 @@ import { NicheForm } from "./niche-form";
 
 const TABS = [
   { id: "construction", label: "Construcción latina" },
-  { id: "google", label: "Explorar Google" },
+  { id: "google", label: "Mejor oportunidad" },
   { id: "general", label: "Búsqueda general" },
   { id: "batch", label: "Lotes rápidos" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
 
-export function CampaignWorkspace() {
-  const [active, setActive] = useState<TabId>("construction");
+export function CampaignWorkspace({
+  marketRecommendations,
+}: {
+  marketRecommendations: MarketRecommendation[];
+}) {
+  const [active, setActive] = useState<TabId>("google");
 
   return (
     <section className="overflow-hidden rounded-[1.6rem] border border-border bg-white/75 shadow-[0_30px_80px_-60px_rgba(34,49,40,0.5)] backdrop-blur-sm">
@@ -31,7 +36,7 @@ export function CampaignWorkspace() {
       </div>
       <div className="p-5 sm:p-7 lg:p-9">
         {active === "construction" && <LatinoConstructionSearch />}
-        {active === "google" && <GooglePlacesSearch />}
+        {active === "google" && <GooglePlacesSearch markets={marketRecommendations} />}
         {active === "general" && <CampaignForm />}
         {active === "batch" && <NicheForm />}
       </div>
