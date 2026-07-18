@@ -1,56 +1,162 @@
 /**
- * Pain score. Higher = more digital pain = better lead.
- * Pure function: given audit signals, returns 0..100 + breakdown + priority.
+ * Transparent commercial-opportunity score.
+ *
+ * It ranks observable business need and contactability. It intentionally does
+ * not use protected traits, surnames, inferred ethnicity, or personal data.
  */
 
-export interface ScoreInput {
+export interface OpportunityScoreInput {
+  industry: string;
+  isActive: boolean | null;
+  hasPhone: boolean;
+  hasEmail: boolean;
+  hasAddress: boolean;
   hasWebsite: boolean;
-  perfScore: number | null; // 0..1 (mobile)
+  websiteReachable: boolean | null;
+  perfScore: number | null;
   isMobileFriendly: boolean | null;
   hasHttps: boolean | null;
-  cheapBuilder: boolean | null; // Wix/Weebly/GoDaddy/Squarespace basic
-  lcpMs: number | null;
-  rating?: number | null;
-  reviewCount?: number | null;
+  cheapBuilder: boolean | null;
+  hasContactForm: boolean | null;
   inCrux: boolean | null;
-  highCompetition: boolean | null;
-  businessStatus: string | null; // operational|closed|unknown
+  highCompetition?: boolean | null;
 }
 
-export interface ScoreResult {
-  painScore: number; // 0..100 (clamped)
+export interface OpportunityScoreResult {
+  opportunityScore: number;
+  websiteFitScore: number;
+  adsFitScore: number;
+  contactabilityScore: number;
   priority: "hot" | "warm" | "cold";
-  scoreBreakdown: Record<string, number>;
+  recommendedService: "website" | "ads";
+  scoreBreakdown: Record<string, number | string>;
 }
 
-export function computePainScore(input: ScoreInput): ScoreResult {
-  const b: Record<string, number> = {};
+const HIGH_VALUE_INDUSTRIES = new Set([
+  "roofing",
+  "hvac",
+  "plumbing",
+  "flooring",
+  "remodeling",
+  "dental",
+  "auto_repair",
+  "contractors",
+]);
 
-  if (input.businessStatus === "closed") {
-    return { painScore: 0, priority: "cold", scoreBreakdown: { closed: -100 } };
+const clamp = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+
+export function computeOpportunityScore(
+  input: OpportunityScoreInput,
+): OpportunityScoreResult {
+  if (input.isActive === false) {
+    return {
+      opportunityScore: 0,
+      websiteFitScore: 0,
+      adsFitScore: 0,
+      contactabilityScore: 0,
+      priority: "cold",
+      recommendedService: "website",
+      scoreBreakdown: { inactive: -100 },
+    };
   }
 
+  const breakdown: Record<string, number | string> = {};
+  const highValue = HIGH_VALUE_INDUSTRIES.has(input.industry);
+
+  let contactability = 0;
+  if (input.hasPhone) {
+    contactability += 55;
+    breakdown.contact_phone = 55;
+  }
+  if (input.hasEmail) {
+    contactability += 25;
+    breakdown.contact_email = 25;
+  }
+  if (input.hasAddress) {
+    contactability += 10;
+    breakdown.contact_address = 10;
+  }
+  if (input.hasWebsite) {
+    contactability += 10;
+    breakdown.contact_website = 10;
+  }
+  contactability = clamp(contactability);
+
+  let websiteFit = 0;
   if (!input.hasWebsite) {
-    b.noWebsite = 40;
+    websiteFit += 65;
+    breakdown.website_missing = 65;
   } else {
-    if (input.perfScore != null && input.perfScore < 0.5) {
-      b.lowPerf = Math.round((1 - input.perfScore / 0.5) * 20);
+    if (input.websiteReachable === false) {
+      websiteFit += 55;
+      breakdown.website_unreachable = 55;
     }
-    if (input.isMobileFriendly === false) b.notMobileFriendly = 15;
-    if (input.hasHttps === false) b.noHttps = 10;
-    if (input.cheapBuilder === true) b.cheapBuilder = 10;
-    if (input.lcpMs != null && input.lcpMs > 4000) b.slowLcp = 10;
-    if (input.inCrux === false) b.notInCrux = 5;
+    if (input.perfScore != null && input.perfScore < 0.65) {
+      const points = Math.round(((0.65 - input.perfScore) / 0.65) * 25);
+      websiteFit += points;
+      breakdown.website_slow = points;
+    }
+    if (input.isMobileFriendly === false) {
+      websiteFit += 15;
+      breakdown.website_not_mobile = 15;
+    }
+    if (input.hasHttps === false) {
+      websiteFit += 8;
+      breakdown.website_no_https = 8;
+    }
+    if (input.cheapBuilder === true) {
+      websiteFit += 10;
+      breakdown.website_basic_builder = 10;
+    }
+    if (input.hasContactForm === false) {
+      websiteFit += 7;
+      breakdown.website_no_contact_form = 7;
+    }
+    if (input.inCrux === false) {
+      websiteFit += 5;
+      breakdown.website_low_visibility = 5;
+    }
   }
+  if (input.hasPhone) websiteFit += 12;
+  if (input.hasEmail) websiteFit += 8;
+  websiteFit += 5;
+  if (highValue) {
+    websiteFit += 10;
+    breakdown.high_value_service = 10;
+  }
+  websiteFit = clamp(websiteFit);
 
-  if (input.rating != null && input.rating < 4) b.lowRating = 8;
-  if (input.reviewCount != null && input.reviewCount < 10) b.fewReviews = 7;
-  if (input.highCompetition === true) b.highCompetition = 5;
+  let adsFit = 0;
+  adsFit += 15;
+  if (input.hasPhone) adsFit += 25;
+  if (input.hasEmail) adsFit += 15;
+  if (input.hasWebsite && input.websiteReachable !== false) adsFit += 15;
+  if (highValue) adsFit += 15;
+  if (input.highCompetition === true) adsFit += 10;
+  if (input.inCrux === false) adsFit += 10;
+  if (input.hasContactForm === true) adsFit += 5;
+  adsFit = clamp(adsFit);
 
-  const raw = Object.values(b).reduce((s, n) => s + n, 0);
-  const painScore = Math.max(0, Math.min(100, raw));
-  const priority: ScoreResult["priority"] =
-    painScore >= 60 ? "hot" : painScore >= 35 ? "warm" : "cold";
+  const recommendedService = websiteFit >= adsFit + 5 ? "website" : "ads";
+  breakdown.recommended_service = recommendedService;
+  breakdown.website_fit = websiteFit;
+  breakdown.ads_fit = adsFit;
+  breakdown.contactability = contactability;
 
-  return { painScore, priority, scoreBreakdown: b };
+  let opportunityScore = clamp(Math.max(websiteFit, adsFit) * 0.7 + contactability * 0.3);
+  // A business that cannot be contacted is research, not a sales-ready lead.
+  if (contactability < 30) opportunityScore = Math.min(opportunityScore, 49);
+
+  const priority: OpportunityScoreResult["priority"] =
+    opportunityScore >= 70 ? "hot" : opportunityScore >= 50 ? "warm" : "cold";
+
+  return {
+    opportunityScore,
+    websiteFitScore: websiteFit,
+    adsFitScore: adsFit,
+    contactabilityScore: contactability,
+    priority,
+    recommendedService,
+    scoreBreakdown: breakdown,
+  };
 }

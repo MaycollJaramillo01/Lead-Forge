@@ -1,5 +1,6 @@
+import "dotenv/config";
 import { marketsForSweep } from "../src/lib/markets/latinoConstruction";
-import { runLatinoConstructionTask } from "../src/lib/tasks/runner";
+import { enqueueScrapeTask } from "../src/lib/tasks/service";
 
 async function main() {
   if (!process.env.DATABASE_URL) {
@@ -10,15 +11,16 @@ async function main() {
   const results: Array<Record<string, unknown>> = [];
 
   for (const market of markets) {
-    const result = await runLatinoConstructionTask(market.city, market.state);
-    results.push({ ...market, ...result });
+    const taskId = await enqueueScrapeTask({
+      provider: "latino_construction",
+      industry: "contractors",
+      city: market.city,
+      state: market.state,
+    });
+    results.push({ ...market, taskId, status: "queued" });
   }
 
-  const totalLeads = results.reduce((sum, result) => sum + Number(result.leadsCount ?? 0), 0);
-  const failed = results.filter((result) => result.status === "error").length;
-  console.log(JSON.stringify({ ranAt: new Date().toISOString(), totalLeads, failed, results }, null, 2));
-
-  if (failed === results.length) process.exitCode = 1;
+  console.log(JSON.stringify({ ranAt: new Date().toISOString(), queued: results.length, results }, null, 2));
 }
 
 main().catch((error) => {

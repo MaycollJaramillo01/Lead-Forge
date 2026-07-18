@@ -6,6 +6,7 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 coverage
+output/*.csv
 .DS_Store
 *.backup.gz
 .claude

@@ -34,7 +34,7 @@ function friendlyError(value: unknown): SearchError {
     return {
       title: "Google bloqueó la llave actual",
       message:
-        "La búsqueda está lista, pero la clave está restringida para navegador. Usa una clave de servidor limitada a Places API (New).",
+        "Configura una clave exclusiva de servidor, limitada a Places API (New) y restringida por IP cuando tu infraestructura tenga una IP de salida estable.",
     };
   }
   if (/GOOGLE_PLACES_API_KEY/i.test(message)) {

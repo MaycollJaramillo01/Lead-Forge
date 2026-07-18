@@ -1,49 +1,56 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { neon } from "@neondatabase/serverless";
+import { getSql } from "@/lib/db";
 
 export async function GET(req: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const db = neon(process.env.DATABASE_URL!);
-
-  const url = new URL(req.url);
-  const sp = Object.fromEntries(url.searchParams.entries());
-
-  const conditions: string[] = [];
+  const sp = Object.fromEntries(new URL(req.url).searchParams.entries());
+  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
   const values: unknown[] = [];
-  let idx = 1;
-
-  if (sp.state) { conditions.push(`region = $${idx++}`); values.push(sp.state); }
-  if (sp.zip) { conditions.push(`postal_code = $${idx++}`); values.push(sp.zip); }
-  if (sp.industry) { conditions.push(`category ILIKE $${idx++}`); values.push(`%${sp.industry}%`); }
-  if (sp.source) { conditions.push(`source = $${idx++}`); values.push(sp.source); }
-  if (sp.task) { conditions.push(`task_id = $${idx++}`); values.push(sp.task); }
-
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const query = `
-    SELECT name, category, city, region, postal_code, phone, website, source, created_at
-    FROM leads ${where}
-    ORDER BY created_at DESC
+  let index = 1;
+  if (sp.state) { conditions.push(`l.region = $${index++}`); values.push(sp.state); }
+  if (sp.zip) { conditions.push(`l.postal_code = $${index++}`); values.push(sp.zip); }
+  if (sp.industry) { conditions.push(`l.category ILIKE $${index++}`); values.push(`%${sp.industry}%`); }
+  if (sp.source) { conditions.push(`l.source = $${index++}`); values.push(sp.source); }
+  if (sp.score) { conditions.push(`l.opportunity_score >= $${index++}`); values.push(Number(sp.score)); }
+  if (sp.service) {
+    conditions.push(`l.score_breakdown->>'recommended_service' = $${index++}`);
+    values.push(sp.service);
+  }
+  if (sp.task) {
+    conditions.push(`EXISTS (
+      SELECT 1 FROM task_leads tl
+      WHERE tl.lead_id = l.id AND tl.task_id = $${index++}
+    )`);
+    values.push(sp.task);
+  }
+  const sql = getSql();
+  const rows = await sql(`
+    SELECT l.name, l.category, l.city, l.region, l.postal_code,
+           l.phone, l.email, l.website, l.source, l.opportunity_score,
+           l.website_fit_score, l.ads_fit_score, l.opportunity_band,
+           l.score_breakdown->>'recommended_service' AS recommended_service,
+           l.created_at
+    FROM leads l
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY l.opportunity_score DESC, l.contactability_score DESC
     LIMIT 5000
-  `;
+  `, values) as Array<Record<string, unknown>>;
 
-  const leads = values.length ? await db(query, values) : await db(query);
-
-  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const header = "Nombre,Categoría,Ciudad,Estado,ZIP,Teléfono,Website,Fuente,Fecha\n";
-  const rows = leads
-    .map((l) =>
-      [l.name, l.category, l.city, l.region, l.postal_code, l.phone, l.website, l.source, l.created_at]
-        .map(esc)
-        .join(",")
-    )
-    .join("\n");
-
-  return new NextResponse(header + rows, {
+  const esc = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const header = "Nombre,Categoría,Ciudad,Estado,ZIP,Teléfono,Email,Website,Fuente,Score,Fit web,Fit ads,Prioridad,Servicio recomendado,Fecha\n";
+  const csv = rows.map((row) => [
+    row.name, row.category, row.city, row.region, row.postal_code,
+    row.phone, row.email, row.website, row.source, row.opportunity_score,
+    row.website_fit_score, row.ads_fit_score, row.opportunity_band,
+    row.recommended_service, row.created_at,
+  ].map(esc).join(",")).join("\n");
+  return new NextResponse(header + csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="leads.csv"',
+      "Content-Disposition": 'attachment; filename="oportunidades.csv"',
+      "Cache-Control": "private, no-store, max-age=0",
     },
   });
 }

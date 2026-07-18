@@ -4,7 +4,7 @@ import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass
 describe("buildOverpassQL", () => {
   it("builds a city-area query (zero geocoding) for roofing in Dallas TX", () => {
     const ql = buildOverpassQL("roofing", { industry: "roofing", city: "Dallas", state: "TX" });
-    expect(ql).toContain('area["name"="TX"]["admin_level"="4"]->.st;');
+    expect(ql).toContain('area["ISO3166-2"="US-TX"]["admin_level"="4"]->.st;');
     expect(ql).toContain('area["name"="Dallas"]["boundary"="administrative"](area.st)->.searchArea;');
     expect(ql).toContain('node["craft"="roofer"](area.searchArea);');
     expect(ql).toContain('node["shop"="roofer"](area.searchArea);');

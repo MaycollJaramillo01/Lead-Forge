@@ -1,4 +1,5 @@
 import axios from "axios";
+import { logUsage, requestHash } from "@/lib/usage/log";
 
 // Latino business categories on Yelp Fusion
 const LATINO_CATEGORIES = [
@@ -29,14 +30,37 @@ function sleep(ms: number) {
 }
 
 async function yelpGet<T>(path: string, params?: Record<string, unknown>): Promise<T> {
+  if (process.env.YELP_COMMERCIAL_LICENSED !== "true") {
+    throw new Error(
+      "Yelp está desactivado: se requiere un acuerdo comercial escrito antes de usar su contenido para prospección.",
+    );
+  }
   const key = process.env.YELP_API_KEY;
   if (!key) throw new Error("YELP_API_KEY not configured in .env");
-  const res = await axios.get<T>(`https://api.yelp.com/v3${path}`, {
-    headers: { Authorization: `Bearer ${key}` },
-    params,
-    timeout: 15_000,
-  });
-  return res.data;
+  const endpoint = path === "/businesses/search" ? path : "/businesses/{id}";
+  try {
+    const res = await axios.get<T>(`https://api.yelp.com/v3${path}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      params,
+      timeout: 15_000,
+    });
+    await logUsage({
+      provider: "yelp",
+      endpoint,
+      httpStatus: res.status,
+      requestHash: requestHash({ endpoint, params }),
+    });
+    return res.data;
+  } catch (error) {
+    const status = axios.isAxiosError(error) ? error.response?.status ?? 0 : 0;
+    await logUsage({
+      provider: "yelp",
+      endpoint,
+      httpStatus: status,
+      requestHash: requestHash({ endpoint, params }),
+    });
+    throw error;
+  }
 }
 
 interface YelpSearchResult {

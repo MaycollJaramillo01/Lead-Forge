@@ -1,34 +1,37 @@
-import { createClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
+import { neon } from "@neondatabase/serverless";
 import bcrypt from "bcryptjs";
 import "dotenv/config";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+const [, , name, rawEmail, password] = process.argv;
 
-const [, , name, email, password] = process.argv;
-
-if (!name || !email || !password) {
+if (!name || !rawEmail || !password) {
   console.error("Uso: tsx prisma/create-user.ts <nombre> <email> <contraseña>");
   process.exit(1);
 }
 
 async function main() {
-  const password_hash = await bcrypt.hash(password, 12);
-
-  const { data, error } = await supabase
-    .from("users")
-    .upsert({ name, email, password_hash }, { onConflict: "email" })
-    .select("id, name, email")
-    .single();
-
-  if (error) {
-    console.error("Error:", error.message);
-    process.exit(1);
-  }
-
-  console.log(`✓ Usuario "${data.name}" (${data.email}) creado correctamente.`);
+  const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
+  if (!connectionString) throw new Error("DATABASE_URL is required");
+  const sql = neon(connectionString);
+  const email = rawEmail.trim().toLowerCase();
+  const passwordHash = await bcrypt.hash(password, 12);
+  const rows = await sql`
+    INSERT INTO users (id, name, email, password_hash, role, approved, updated_at)
+    VALUES (${randomUUID()}, ${name.trim()}, ${email}, ${passwordHash}, 'admin', true, NOW())
+    ON CONFLICT (email) DO UPDATE SET
+      name = EXCLUDED.name,
+      password_hash = EXCLUDED.password_hash,
+      role = 'admin',
+      approved = true,
+      updated_at = NOW()
+    RETURNING id, name, email, approved
+  `;
+  const [user] = rows as Array<Record<string, unknown>>;
+  console.log(`✓ Usuario "${user.name}" (${user.email}) creado y aprobado.`);
 }
 
-main();
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});

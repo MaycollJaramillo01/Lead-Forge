@@ -1,0 +1,44 @@
+import { describe, expect, it, vi } from "vitest";
+
+const { enqueueScrapeTask } = vi.hoisted(() => ({
+  enqueueScrapeTask: vi.fn().mockResolvedValue("9c608cf6-b580-4cbe-9e7e-4db0b30586fd"),
+}));
+
+vi.mock("@/auth", () => ({
+  auth: vi.fn().mockResolvedValue({ user: { email: "admin@example.com" } }),
+}));
+vi.mock("@/lib/tasks/service", () => ({ enqueueScrapeTask }));
+
+import { POST } from "@/app/api/campaigns/route";
+
+describe("POST /api/campaigns", () => {
+  it("enqueues background work and responds immediately with taskId", async () => {
+    const response = await POST(new Request("http://localhost/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing", city: "Dallas", state: "TX" }),
+    }));
+    const body = await response.json();
+    expect(response.status).toBe(202);
+    expect(body).toEqual({
+      taskId: "9c608cf6-b580-4cbe-9e7e-4db0b30586fd",
+      status: "queued",
+      leadsCount: 0,
+    });
+    expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "overpass",
+      industry: "roofing",
+      city: "Dallas",
+      state: "TX",
+    }));
+  });
+
+  it("rejects a search without a bounded location", async () => {
+    const response = await POST(new Request("http://localhost/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing" }),
+    }));
+    expect(response.status).toBe(400);
+  });
+});

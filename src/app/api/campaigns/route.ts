@@ -1,72 +1,64 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { neon } from "@neondatabase/serverless";
-import { runLatinoConstructionTask, runNormalTask, runYelpTask } from "@/lib/tasks/runner";
-import { z } from "zod";
+import { getSql } from "@/lib/db";
+import { enqueueScrapeTask } from "@/lib/tasks/service";
+import { createCampaignSchema } from "@/lib/validation";
 
-const CreateSchema = z.object({
-  industry: z.string().min(1),
-  state: z.string().optional(),
-  city: z.string().optional(),
-  zip: z.string().optional(),
-  county: z.string().optional(),
-  radiusKm: z.number().optional(),
-  provider: z.enum(["yelp", "overpass", "latino_construction"]).default("overpass"),
-});
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let body: unknown;
-  try { body = await req.json(); } catch {
-    return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
-  }
-
-  const parsed = CreateSchema.safeParse(body);
+  const parsed = createCampaignSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "validation", issues: parsed.error.flatten() }, { status: 400 });
+    return NextResponse.json(
+      { error: "validation", issues: parsed.error.flatten() },
+      { status: 400 },
+    );
   }
-  const d = parsed.data;
-
-  const location = [d.city, d.state, d.zip].filter(Boolean).join(", ") || "US";
-  const keyword = d.industry;
+  const data = parsed.data;
+  if (data.provider === "latino_construction" && (!data.city || !data.state)) {
+    return NextResponse.json(
+      { error: "city and state are required" },
+      { status: 400 },
+    );
+  }
 
   try {
-    let result;
-    if (d.provider === "latino_construction") {
-      if (!d.city || !d.state) {
-        return NextResponse.json({ error: "city and state are required" }, { status: 400 });
-      }
-      result = await runLatinoConstructionTask(d.city, d.state);
-    } else if (d.provider === "yelp") {
-      result = await runYelpTask(keyword, location, 50);
-    } else {
-      result = await runNormalTask(keyword, location, d.industry, d.city ?? "", d.state ?? "");
-    }
-    if (result.status === "error") {
-      return NextResponse.json(
-        { error: result.error ?? "La fuente de datos no respondió", taskId: result.taskId },
-        { status: 502 },
-      );
-    }
-    return NextResponse.json({ taskId: result.taskId, leadsCount: result.leadsCount }, { status: 201 });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const taskId = await enqueueScrapeTask({
+      provider: data.provider,
+      industry: data.industry,
+      city: data.city,
+      state: data.state?.toUpperCase(),
+      zip: data.zip,
+      radiusKm: data.radiusKm,
+      centerLat: data.centerLat,
+      centerLon: data.centerLon,
+    });
+    return NextResponse.json(
+      { taskId, status: "queued", leadsCount: 0 },
+      { status: 202, headers: { "Cache-Control": "no-store, max-age=0" } },
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: message }, { status: 503 });
   }
 }
 
 export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const db = neon(process.env.DATABASE_URL!);
-
-  const tasks = await db`
-    SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at
+  const sql = getSql();
+  const tasks = await sql`
+    SELECT id, keyword, location, provider, status, leads_count,
+           attempt_count, review_reason, created_at, finished_at
     FROM scrape_tasks
     ORDER BY created_at DESC
     LIMIT 100
   `;
-  return NextResponse.json({ campaigns: tasks });
+  return NextResponse.json(
+    { campaigns: tasks },
+    { headers: { "Cache-Control": "no-store, max-age=0" } },
+  );
 }

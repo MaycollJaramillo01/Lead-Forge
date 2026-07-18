@@ -3,12 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { INDUSTRIES } from "@/lib/industry/map";
+import { useTaskPolling } from "./task-polling";
 
 export function CampaignForm() {
   const router = useRouter();
+  const startTaskPolling = useTaskPolling();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<{ leadsCount: number; taskId: string } | null>(null);
+  const [success, setSuccess] = useState<{
+    leadsCount: number;
+    taskId: string;
+    status: "queued" | "running" | "completed";
+  } | null>(null);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -37,10 +43,24 @@ export function CampaignForm() {
       setError(j.error === "validation" ? "Revisa los campos (necesitas ciudad, ZIP o centro+radio)." : `Error: ${j.error ?? "Intenta de nuevo."}`);
       return;
     }
-    const { taskId, leadsCount } = await res.json();
-    setSuccess({ leadsCount, taskId });
+    const { taskId } = await res.json();
+    setSuccess({ leadsCount: 0, taskId, status: "queued" });
     (e.target as HTMLFormElement).reset();
     router.refresh();
+    startTaskPolling(taskId, (task) => {
+      if (task.status === "error") {
+        setSuccess(null);
+        setError(task.review_reason ?? "La búsqueda falló después de reintentar.");
+        router.refresh();
+        return;
+      }
+      setSuccess({
+        taskId,
+        leadsCount: Number(task.leads_count ?? 0),
+        status: task.status,
+      });
+      if (task.status === "completed") router.refresh();
+    }, (cause) => setError(cause instanceof Error ? cause.message : String(cause)));
   }
 
   return (
@@ -64,14 +84,17 @@ export function CampaignForm() {
       {error && <p role="alert" className="mt-4 rounded-[0.7rem] bg-red-50 px-3 py-2 text-red-700">{error}</p>}
       {success && (
         <p className="mt-4 rounded-[0.7rem] bg-[#edf4e5] px-3 py-2 text-[#31543f]">
-          {success.leadsCount} leads encontrados · <a href={`/leads?task=${success.taskId}`} className="font-semibold underline underline-offset-4">Revisar resultados</a>
+          {success.status === "completed"
+            ? `${success.leadsCount} oportunidades priorizadas`
+            : success.status === "running" ? "Analizando y priorizando negocios…" : "Búsqueda en cola…"}
+          {" · "}<a href={`/leads?task=${success.taskId}`} className="font-semibold underline underline-offset-4">Revisar tarea</a>
         </p>
       )}
       <button
         disabled={submitting}
         className="mt-6 min-h-12 rounded-[0.75rem] bg-foreground px-5 font-semibold text-white hover:-translate-y-0.5 hover:bg-primary active:translate-y-0 disabled:opacity-50"
       >
-        {submitting ? "Ejecutando búsqueda…" : "Crear búsqueda"}
+        {submitting ? "Encolando búsqueda…" : "Crear búsqueda"}
       </button>
     </form>
   );

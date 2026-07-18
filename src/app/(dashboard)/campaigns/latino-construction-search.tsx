@@ -4,13 +4,20 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Building2, MapPin, ScanSearch } from "lucide-react";
 import { LATINO_CONSTRUCTION_MARKETS } from "@/lib/markets/latinoConstruction";
+import { useTaskPolling } from "./task-polling";
 
 export function LatinoConstructionSearch() {
+  const startTaskPolling = useTaskPolling();
   const [marketIndex, setMarketIndex] = useState("0");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<{ taskId: string; leadsCount: number } | null>(null);
+  const [result, setResult] = useState<{
+    taskId: string;
+    leadsCount: number;
+    status: "queued" | "running" | "completed";
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const market = LATINO_CONSTRUCTION_MARKETS[Number(marketIndex)];
+  const busy = loading || result?.status === "queued" || result?.status === "running";
 
   async function runSearch() {
     setLoading(true);
@@ -29,7 +36,19 @@ export function LatinoConstructionSearch() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "No se pudo iniciar la búsqueda");
-      setResult(data);
+      setResult({ taskId: data.taskId, leadsCount: 0, status: "queued" });
+      startTaskPolling(data.taskId, (task) => {
+        if (task.status === "error") {
+          setResult(null);
+          setError(task.review_reason ?? "La búsqueda falló después de reintentar.");
+          return;
+        }
+        setResult({
+          taskId: data.taskId,
+          leadsCount: Number(task.leads_count ?? 0),
+          status: task.status,
+        });
+      }, (cause) => setError(cause instanceof Error ? cause.message : String(cause)));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -87,18 +106,18 @@ export function LatinoConstructionSearch() {
           </select>
         </div>
 
-        <button onClick={runSearch} disabled={loading} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.8rem] bg-[#dce9c9] px-4 text-sm font-semibold text-[#17231c] hover:-translate-y-0.5 hover:bg-white active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-55">
-          {loading ? "Buscando contratistas…" : "Iniciar búsqueda"}
-          {!loading && <ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
+        <button onClick={runSearch} disabled={busy} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.8rem] bg-[#dce9c9] px-4 text-sm font-semibold text-[#17231c] hover:-translate-y-0.5 hover:bg-white active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-55">
+          {busy ? "Procesando contratistas…" : "Iniciar búsqueda"}
+          {!busy && <ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
         </button>
 
         {error && <p role="alert" className="mt-4 rounded-[0.7rem] border border-red-300/20 bg-red-300/10 px-3 py-2 text-xs leading-5 text-red-100">{error}</p>}
         {result && (
           <div className="mt-4 rounded-[0.8rem] border border-[#b8d49d]/20 bg-[#b8d49d]/10 p-3 text-sm">
             <p className="font-semibold">
-              {result.leadsCount > 0
-                ? `${result.leadsCount} coincidencias guardadas`
-                : "Búsqueda completada sin resultados nuevos"}
+              {result.status === "completed"
+                ? `${result.leadsCount} oportunidades priorizadas`
+                : result.status === "running" ? "Analizando oportunidades…" : "Búsqueda en cola…"}
             </p>
             <Link href={`/leads?task=${result.taskId}`} className="mt-1 inline-flex items-center gap-1 text-xs text-[#dce9c9] hover:text-white">
               Revisar resultados <ArrowRight className="h-3.5 w-3.5" />

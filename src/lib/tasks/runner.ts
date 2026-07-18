@@ -1,207 +1,279 @@
-import { neon } from "@neondatabase/serverless";
-import { fetchYelpByKeyword } from "@/lib/providers/yelp";
-import { overpassProvider } from "@/lib/providers/overpass";
+import { getSql } from "@/lib/db";
+import { runAudit, type AuditResult } from "@/lib/audit";
 import { findLatinoAudienceSignal } from "@/lib/markets/latinoConstruction";
+import {
+  buildDedupeKey,
+  normalizeName,
+  normalizePhone,
+  normalizeWebsite,
+  normalizeZip,
+} from "@/lib/normalize";
+import { geoapifyProvider, geocodeZip } from "@/lib/providers/geoapify";
+import { overpassProvider } from "@/lib/providers/overpass";
+import type { DiscoveryParams, NormalizedLead } from "@/lib/providers/types";
+import { computeOpportunityScore, type OpportunityScoreResult } from "@/lib/scoring";
+import type { ScrapeTaskPayload } from "./service";
 
-const sql = () => neon(process.env.DATABASE_URL!);
+export interface PreparedLead {
+  raw: NormalizedLead;
+  normalizedName: string;
+  normalizedPhone: string;
+  normalizedWebsite: string;
+  normalizedZip: string;
+  dedupeKey: string;
+  audit: AuditResult | null;
+  score: OpportunityScoreResult;
+  latinoSignal: string | null;
+}
 
 export interface TaskResult {
   taskId: string;
   leadsCount: number;
-  status: "completed" | "error";
-  error?: string;
+  status: "completed";
 }
 
-export async function runLatinoConstructionTask(
-  city: string,
-  state: string,
-): Promise<TaskResult> {
-  const db = sql();
-  const location = [city, state].filter(Boolean).join(", ");
-  const keyword = "construction · mercado latino prioritario";
+function auditSignals(audit: AuditResult | null) {
+  const tech = (audit?.techStack ?? {}) as Record<string, unknown>;
+  return {
+    websiteReachable: audit?.httpStatus != null ? audit.httpStatus < 400 : null,
+    cheapBuilder: (tech.cheapBuilder as boolean | undefined) ?? null,
+    hasContactForm: (tech.hasContactForm as boolean | undefined) ?? null,
+  };
+}
 
-  const [task] = await db`
-    INSERT INTO scrape_tasks (keyword, location, provider, status, sources)
-    VALUES (${keyword}, ${location}, 'overpass', 'running', ARRAY['openstreetmap'])
-    RETURNING id
-  `;
-  const taskId = task.id as string;
+/** Pure normalization + transparent propensity scoring, exported for tests. */
+export function prepareLead(
+  raw: NormalizedLead,
+  audit: AuditResult | null = null,
+  latinoSignal: string | null = null,
+): PreparedLead {
+  const normalizedName = normalizeName(raw.business_name);
+  const normalizedPhone = normalizePhone(raw.phone);
+  const normalizedWebsite = normalizeWebsite(raw.website);
+  const normalizedZip = normalizeZip(raw.zip);
+  const signals = auditSignals(audit);
+  const score = computeOpportunityScore({
+    industry: raw.industry,
+    isActive: true,
+    hasPhone: Boolean(normalizedPhone),
+    hasEmail: Boolean(raw.email?.trim()),
+    hasAddress: Boolean(raw.address?.trim() || raw.city?.trim()),
+    hasWebsite: Boolean(normalizedWebsite),
+    websiteReachable: signals.websiteReachable,
+    perfScore: audit?.perfScore ?? null,
+    isMobileFriendly: audit?.isMobileFriendly ?? null,
+    hasHttps: audit?.hasHttps ?? null,
+    cheapBuilder: signals.cheapBuilder,
+    hasContactForm: signals.hasContactForm,
+    inCrux: audit?.inCrux ?? null,
+  });
 
-  try {
-    const discovered = await overpassProvider.discover({
-      industry: "contractors",
-      city,
-      state,
-    });
-    const matches = discovered
-      .map((lead) => ({
-        lead,
-        signal: findLatinoAudienceSignal(
-          lead.business_name,
-          lead.raw_tags as Record<string, unknown>,
-        ),
-      }))
-      .sort((a, b) =>
-        Number(Boolean(b.signal)) - Number(Boolean(a.signal)) ||
-        Number(!b.lead.website) - Number(!a.lead.website),
-      );
+  return {
+    raw,
+    normalizedName,
+    normalizedPhone,
+    normalizedWebsite,
+    normalizedZip,
+    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone),
+    audit,
+    score,
+    latinoSignal,
+  };
+}
 
-    for (const { lead, signal } of matches) {
-      await db`
-        INSERT INTO leads (
-          task_id, source, name, phone, website,
-          street, city, region, postal_code, address,
-          category, keyword, location, country,
-          is_active, latitude, longitude
-        ) VALUES (
-            ${taskId}, 'openstreetmap', ${lead.business_name}, ${lead.phone}, ${lead.website || ''},
-          ${lead.address}, ${lead.city || city}, ${lead.state || state}, ${lead.zip}, ${lead.address},
-            ${`${lead.category} · ${signal ?? "mercado latino prioritario"}`}, ${keyword}, ${location}, 'US',
-          true, ${lead.latitude ? parseFloat(lead.latitude) : null},
-          ${lead.longitude ? parseFloat(lead.longitude) : null}
-        )
-        ON CONFLICT DO NOTHING
-      `;
+/** Pure in-batch dedupe and sales-priority ordering. */
+export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
+  const bestByKey = new Map<string, PreparedLead>();
+  for (const lead of leads) {
+    if (!lead.normalizedName) continue;
+    const current = bestByKey.get(lead.dedupeKey);
+    if (!current || lead.score.opportunityScore > current.score.opportunityScore) {
+      bestByKey.set(lead.dedupeKey, lead);
     }
-
-    const [saved] = await db`
-      SELECT COUNT(*)::int AS count
-      FROM leads
-      WHERE task_id = ${taskId}
-    `;
-    const savedCount = Number(saved.count);
-
-    await db`
-      UPDATE scrape_tasks
-      SET status = 'completed', leads_count = ${savedCount}, finished_at = NOW()
-      WHERE id = ${taskId}
-    `;
-    return { taskId, leadsCount: savedCount, status: "completed" };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    await db`
-      UPDATE scrape_tasks
-      SET status = 'error', review_reason = ${error}, finished_at = NOW()
-      WHERE id = ${taskId}
-    `;
-    return { taskId, leadsCount: 0, status: "error", error };
   }
+  return [...bestByKey.values()].sort((a, b) =>
+    b.score.opportunityScore - a.score.opportunityScore ||
+    b.score.contactabilityScore - a.score.contactabilityScore ||
+    a.raw.business_name.localeCompare(b.raw.business_name),
+  );
 }
 
-// ─── Task: Yelp ──────────────────────────────────────────────────────────────
+async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
+  const params: DiscoveryParams = {
+    industry: input.industry,
+    city: input.city,
+    state: input.state,
+    zip: input.zip,
+    center: input.centerLat != null && input.centerLon != null
+      ? { lat: input.centerLat, lon: input.centerLon }
+      : undefined,
+    radiusKm: input.radiusKm,
+  };
 
-export async function runYelpTask(
-  keyword: string,
-  location: string,
-  maxLeads = 50,
-): Promise<TaskResult> {
-  const db = sql();
-
-  // Create task record
-  const [task] = await db`
-    INSERT INTO scrape_tasks (keyword, location, provider, status, sources)
-    VALUES (${keyword}, ${location}, 'yelp', 'running', ARRAY['yelp'])
-    RETURNING id
-  `;
-  const taskId = task.id as string;
-
-  try {
-    const leads = await fetchYelpByKeyword(keyword, location, maxLeads);
-
-    if (leads.length > 0) {
-      // Bulk insert leads
-      for (const lead of leads) {
-        await db`
-          INSERT INTO leads (
-            task_id, source, name, phone, website,
-            street, city, region, postal_code, address,
-            category, source_url, keyword, location, country,
-            is_active, latitude, longitude
-          ) VALUES (
-            ${taskId}, 'yelp', ${lead.name}, ${lead.phone}, '',
-            ${lead.street}, ${lead.city}, ${lead.state}, ${lead.zip}, ${lead.address},
-            ${lead.category}, ${lead.yelp_url}, ${keyword}, ${location}, 'US',
-            ${lead.is_active}, ${lead.latitude}, ${lead.longitude}
-          )
-          ON CONFLICT DO NOTHING
-        `;
-      }
-    }
-
-    await db`
-      UPDATE scrape_tasks
-      SET status = 'completed', leads_count = ${leads.length}, finished_at = NOW()
-      WHERE id = ${taskId}
-    `;
-
-    return { taskId, leadsCount: leads.length, status: "completed" };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    await db`
-      UPDATE scrape_tasks
-      SET status = 'error', review_reason = ${error}, finished_at = NOW()
-      WHERE id = ${taskId}
-    `;
-    return { taskId, leadsCount: 0, status: "error", error };
+  if (input.zip && !input.city && !params.center) {
+    const bbox = await geocodeZip(input.zip);
+    if (!bbox) throw new Error(`No se pudo delimitar el ZIP ${input.zip}`);
+    params.bbox = bbox;
   }
+
+  const requests: Array<Promise<NormalizedLead[]>> = [overpassProvider.discover(params)];
+  if (process.env.GEOAPIFY_API_KEY && (params.bbox || params.center)) {
+    requests.push(geoapifyProvider.discover(params));
+  }
+  const settled = await Promise.allSettled(requests);
+  const successful = settled
+    .filter((result): result is PromiseFulfilledResult<NormalizedLead[]> => result.status === "fulfilled")
+    .flatMap((result) => result.value);
+  if (!successful.length && settled.every((result) => result.status === "rejected")) {
+    const first = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    throw first?.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
+  }
+  return successful;
 }
 
-// ─── Task: Normal (Overpass/OSM) ─────────────────────────────────────────────
+async function auditDiscoveredLeads(
+  leads: NormalizedLead[],
+  provider: ScrapeTaskPayload["provider"],
+): Promise<PreparedLead[]> {
+  const preliminary = leads.map((raw) => {
+    const signal = provider === "latino_construction"
+      ? findLatinoAudienceSignal(raw.business_name, raw.raw_tags)
+      : null;
+    return prepareLead(raw, null, signal);
+  });
+  const ranked = dedupeAndRankLeads(preliminary);
+  const auditLimit = Math.max(0, Math.min(50, Number(process.env.LEAD_AUDIT_LIMIT ?? "20")));
+  const websites = ranked.filter((lead) => lead.normalizedWebsite).slice(0, auditLimit);
+  const auditByKey = new Map<string, AuditResult>();
 
-export async function runNormalTask(
-  keyword: string,
-  location: string,
-  industry: string,
-  city: string,
-  state: string,
-): Promise<TaskResult> {
-  const db = sql();
+  for (let index = 0; index < websites.length; index += 4) {
+    const batch = websites.slice(index, index + 4);
+    const audits = await Promise.all(batch.map((lead) => runAudit(lead.normalizedWebsite)));
+    audits.forEach((audit, offset) => auditByKey.set(batch[offset].dedupeKey, audit));
+  }
 
-  const [task] = await db`
-    INSERT INTO scrape_tasks (keyword, location, provider, status, sources)
-    VALUES (${keyword}, ${location}, 'overpass', 'running', ARRAY['openstreetmap'])
+  return dedupeAndRankLeads(ranked.map((lead) =>
+    prepareLead(lead.raw, auditByKey.get(lead.dedupeKey) ?? null, lead.latinoSignal),
+  ));
+}
+
+async function persistLead(taskId: string, lead: PreparedLead): Promise<string> {
+  const sql = getSql();
+  const category = lead.latinoSignal
+    ? `${lead.raw.category} · ${lead.latinoSignal}`
+    : lead.raw.category;
+  const savedRows = await sql`
+    INSERT INTO leads (
+      task_id, source, name, normalized_name, dedupe_key,
+      phone, website, email, street, city, region, postal_code, address,
+      category, source_url, keyword, location, country, is_active,
+      latitude, longitude, opportunity_score, website_fit_score,
+      ads_fit_score, contactability_score, opportunity_band,
+      score_breakdown, score_version, audit_data, source_metadata,
+      audited_at, last_seen_at, updated_at
+    ) VALUES (
+      ${taskId}, ${lead.raw.source}, ${lead.raw.business_name}, ${lead.normalizedName}, ${lead.dedupeKey},
+      ${lead.normalizedPhone || null}, ${lead.normalizedWebsite || null}, ${lead.raw.email || null},
+      ${lead.raw.address || null}, ${lead.raw.city || null}, ${lead.raw.state || null},
+      ${lead.normalizedZip || null}, ${lead.raw.address || null}, ${category || null},
+      ${lead.raw.source === "openstreetmap" ? `https://www.openstreetmap.org/${lead.raw.source_id}` : null},
+      ${lead.raw.industry}, ${[lead.raw.city, lead.raw.state].filter(Boolean).join(", ")},
+      ${lead.raw.country}, true,
+      ${lead.raw.latitude ? Number(lead.raw.latitude) : null},
+      ${lead.raw.longitude ? Number(lead.raw.longitude) : null},
+      ${lead.score.opportunityScore}, ${lead.score.websiteFitScore},
+      ${lead.score.adsFitScore}, ${lead.score.contactabilityScore}, ${lead.score.priority},
+      ${JSON.stringify(lead.score.scoreBreakdown)}::jsonb, 2,
+      ${lead.audit ? JSON.stringify(lead.audit) : null}::jsonb,
+      ${JSON.stringify({ sourceId: lead.raw.source_id, rawTags: lead.raw.raw_tags })}::jsonb,
+      ${lead.audit ? new Date() : null}, NOW(), NOW()
+    )
+    ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
+      phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
+      website = COALESCE(NULLIF(EXCLUDED.website, ''), leads.website),
+      email = COALESCE(NULLIF(EXCLUDED.email, ''), leads.email),
+      source_metadata = EXCLUDED.source_metadata,
+      opportunity_score = EXCLUDED.opportunity_score,
+      website_fit_score = EXCLUDED.website_fit_score,
+      ads_fit_score = EXCLUDED.ads_fit_score,
+      contactability_score = EXCLUDED.contactability_score,
+      opportunity_band = EXCLUDED.opportunity_band,
+      score_breakdown = EXCLUDED.score_breakdown,
+      score_version = EXCLUDED.score_version,
+      audit_data = COALESCE(EXCLUDED.audit_data, leads.audit_data),
+      audited_at = COALESCE(EXCLUDED.audited_at, leads.audited_at),
+      last_seen_at = NOW(),
+      updated_at = NOW()
     RETURNING id
   `;
-  const taskId = task.id as string;
+  const [saved] = savedRows as Array<Record<string, unknown>>;
+  const leadId = String(saved.id);
+  await sql`
+    INSERT INTO task_leads (task_id, lead_id)
+    VALUES (${taskId}, ${leadId})
+    ON CONFLICT DO NOTHING
+  `;
+  return leadId;
+}
+
+export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
+  const sql = getSql();
+  const existingRows = await sql`
+    SELECT id, status, leads_count, request_payload
+    FROM scrape_tasks
+    WHERE id = ${taskId}
+    LIMIT 1
+  `;
+  const [existing] = existingRows as Array<Record<string, unknown>>;
+  if (!existing) throw new Error(`Tarea ${taskId} no existe`);
+  if (existing.status === "completed") {
+    return { taskId, leadsCount: Number(existing.leads_count ?? 0), status: "completed" };
+  }
+
+  const lockKey = `scrape:${taskId}`;
+  const lockRows = await sql`
+    INSERT INTO task_locks (lock_key, locked_at, expires_at)
+    VALUES (${lockKey}, NOW(), NOW() + INTERVAL '15 minutes')
+    ON CONFLICT (lock_key) DO UPDATE
+    SET locked_at = NOW(), expires_at = NOW() + INTERVAL '15 minutes'
+    WHERE task_locks.expires_at < NOW()
+    RETURNING lock_key
+  `;
+  const [lock] = lockRows as Array<Record<string, unknown>>;
+  if (!lock) throw new Error(`Tarea ${taskId} ya está en ejecución`);
 
   try {
-    const leads = await overpassProvider.discover({ industry, city, state });
-
-    // Filter: only businesses without website (matching task intent)
-    const noWebsite = leads.filter((l) => !l.website);
-
-    for (const lead of noWebsite) {
-      await db`
-        INSERT INTO leads (
-          task_id, source, name, phone, website,
-          street, city, region, postal_code, address,
-          category, keyword, location, country,
-          is_active, latitude, longitude
-        ) VALUES (
-          ${taskId}, 'openstreetmap', ${lead.business_name}, ${lead.phone}, ${lead.website || ''},
-          ${lead.address}, ${lead.city}, ${lead.state}, ${lead.zip}, ${lead.address},
-          ${lead.category}, ${keyword}, ${location}, 'US',
-          true, ${lead.latitude ? parseFloat(lead.latitude) : null},
-          ${lead.longitude ? parseFloat(lead.longitude) : null}
-        )
-        ON CONFLICT DO NOTHING
-      `;
-    }
-
-    await db`
+    const input = existing.request_payload as unknown as ScrapeTaskPayload;
+    await sql`
       UPDATE scrape_tasks
-      SET status = 'completed', leads_count = ${noWebsite.length}, finished_at = NOW()
+      SET status = 'running', attempt_count = attempt_count + 1,
+          review_reason = NULL, finished_at = NULL
       WHERE id = ${taskId}
     `;
+    const discovered = await discover(input);
+    const ranked = await auditDiscoveredLeads(discovered, input.provider);
+    for (const lead of ranked) await persistLead(taskId, lead);
 
-    return { taskId, leadsCount: noWebsite.length, status: "completed" };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    await db`
+    const countRows = await sql`
+      SELECT COUNT(*)::int AS count FROM task_leads WHERE task_id = ${taskId}
+    `;
+    const [countRow] = countRows as Array<Record<string, unknown>>;
+    const leadsCount = Number(countRow.count ?? 0);
+    await sql`
       UPDATE scrape_tasks
-      SET status = 'error', review_reason = ${error}, finished_at = NOW()
+      SET status = 'completed', leads_count = ${leadsCount}, finished_at = NOW()
       WHERE id = ${taskId}
     `;
-    return { taskId, leadsCount: 0, status: "error", error };
+    return { taskId, leadsCount, status: "completed" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await sql`
+      UPDATE scrape_tasks
+      SET status = 'error', review_reason = ${message}, finished_at = NOW()
+      WHERE id = ${taskId}
+    `;
+    throw error;
+  } finally {
+    await sql`DELETE FROM task_locks WHERE lock_key = ${lockKey}`;
   }
 }

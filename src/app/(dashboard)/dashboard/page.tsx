@@ -18,7 +18,7 @@ export default async function DashboardPage() {
       (SELECT COUNT(*)::int FROM leads) AS total_leads,
       (SELECT COUNT(*)::int FROM leads WHERE created_at > NOW() - INTERVAL '24 hours') AS today_leads,
       (SELECT COUNT(*)::int FROM scrape_tasks WHERE status = 'completed') AS done_tasks,
-      (SELECT COUNT(*)::int FROM scrape_tasks WHERE status = 'running') AS running_tasks`,
+      (SELECT COUNT(*)::int FROM scrape_tasks WHERE status IN ('queued', 'running')) AS running_tasks`,
     db`SELECT COALESCE(t.keyword, l.source) AS niche, COUNT(l.id)::int AS count
       FROM leads l LEFT JOIN scrape_tasks t ON t.id = l.task_id
       GROUP BY COALESCE(t.keyword, l.source) ORDER BY count DESC LIMIT 6`,

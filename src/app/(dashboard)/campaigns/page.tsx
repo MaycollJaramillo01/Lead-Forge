@@ -28,10 +28,7 @@ export default async function CampaignsPage() {
         COUNT(*)::int AS total_leads,
         COUNT(*) FILTER (WHERE NULLIF(TRIM(website), '') IS NULL)::int AS no_website,
         COUNT(*) FILTER (WHERE NULLIF(TRIM(phone), '') IS NOT NULL)::int AS with_phone,
-        COUNT(*) FILTER (
-          WHERE NULLIF(TRIM(website), '') IS NULL
-            AND NULLIF(TRIM(phone), '') IS NOT NULL
-        )::int AS qualified_leads,
+        COUNT(*) FILTER (WHERE opportunity_score >= 70)::int AS qualified_leads,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS recent_leads
       FROM leads
       WHERE NULLIF(TRIM(city), '') IS NOT NULL
@@ -79,7 +76,7 @@ export default async function CampaignsPage() {
           <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Elige un flujo, define la ubicación y revisa el resultado desde una sola mesa de trabajo.</p>
         </div>
         <div className="flex items-center gap-3 border-l border-border pl-4 text-sm text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-primary" /> {tasks.filter((task) => String(task.status) === "running").length} tareas activas
+          <span className="h-2 w-2 rounded-full bg-primary" /> {tasks.filter((task) => ["queued", "running"].includes(String(task.status))).length} tareas activas
         </div>
       </header>
 

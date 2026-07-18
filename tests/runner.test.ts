@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { dedupeAndRankLeads, prepareLead } from "@/lib/tasks/runner";
+import type { AuditResult } from "@/lib/audit";
+import type { NormalizedLead } from "@/lib/providers/types";
+
+function lead(overrides: Partial<NormalizedLead> = {}): NormalizedLead {
+  return {
+    source: "openstreetmap",
+    source_id: "node/1",
+    business_name: "Acme Roofing LLC",
+    category: "Roofing",
+    industry: "roofing",
+    address: "1 Main St",
+    city: "Dallas",
+    state: "TX",
+    zip: "75201",
+    country: "US",
+    phone: "(214) 555-0100",
+    website: "",
+    email: "",
+    latitude: "32.7",
+    longitude: "-96.8",
+    raw_tags: {},
+    captured_at: new Date(0).toISOString(),
+    ...overrides,
+  };
+}
+
+function audit(overrides: Partial<AuditResult> = {}): AuditResult {
+  return {
+    hasWebsite: true,
+    httpStatus: 200,
+    hasHttps: true,
+    isMobileFriendly: true,
+    perfScore: 0.9,
+    seoScore: 0.9,
+    accessibilityScore: 0.9,
+    lcpMs: 1500,
+    cls: 0,
+    inpMs: 100,
+    inCrux: true,
+    techStack: { hasContactForm: true },
+    auditSource: "test",
+    ...overrides,
+  };
+}
+
+describe("task runner lead preparation", () => {
+  it("normalizes identity and scores a contactable no-site lead as hot", () => {
+    const prepared = prepareLead(lead());
+    expect(prepared.normalizedName).toBe("acme roofing");
+    expect(prepared.normalizedPhone).toBe("+12145550100");
+    expect(prepared.dedupeKey).toBe("acme-roofing|75201|5550100");
+    expect(prepared.score.priority).toBe("hot");
+    expect(prepared.score.recommendedService).toBe("website");
+  });
+
+  it("deduplicates a batch and keeps the stronger audited opportunity", () => {
+    const raw = lead({ website: "acme.example" });
+    const healthy = prepareLead(raw, audit());
+    const broken = prepareLead(raw, audit({
+      httpStatus: 503,
+      perfScore: 0.1,
+      isMobileFriendly: false,
+      hasHttps: false,
+      inCrux: false,
+      techStack: { cheapBuilder: true, hasContactForm: false },
+    }));
+    const ranked = dedupeAndRankLeads([healthy, broken]);
+    expect(ranked).toHaveLength(1);
+    expect(ranked[0].score.opportunityScore).toBe(broken.score.opportunityScore);
+  });
+
+  it("ranks contactable opportunities before uncontactable records", () => {
+    const contactable = prepareLead(lead({ source_id: "node/1" }));
+    const uncontactable = prepareLead(lead({
+      source_id: "node/2",
+      business_name: "No Contact Roofing",
+      phone: "",
+      address: "",
+      city: "",
+      zip: "",
+    }));
+    const ranked = dedupeAndRankLeads([uncontactable, contactable]);
+    expect(ranked[0].raw.business_name).toBe("Acme Roofing LLC");
+  });
+});

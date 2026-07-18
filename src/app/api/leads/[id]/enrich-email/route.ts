@@ -1,7 +1,7 @@
-import { neon } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { discoverPublicEmail } from "@/lib/contact/email";
+import { getSql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -12,19 +12,15 @@ export async function POST(
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    return NextResponse.json({ error: "DATABASE_URL is not configured" }, { status: 503 });
-  }
-
   const { id } = await params;
-  const sql = neon(databaseUrl);
-  const [lead] = await sql`
+  const sql = getSql();
+  const rows = await sql`
     SELECT id, name, website
     FROM leads
     WHERE id = ${id}
     LIMIT 1
   `;
+  const [lead] = rows as Array<Record<string, unknown>>;
   if (!lead) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (!lead.website) {
     return NextResponse.json(
@@ -38,13 +34,8 @@ export async function POST(
   if (result.email) {
     try {
       await sql`
-        ALTER TABLE leads
-        ADD COLUMN IF NOT EXISTS email TEXT,
-        ADD COLUMN IF NOT EXISTS email_source_url TEXT
-      `;
-      await sql`
         UPDATE leads
-        SET email = ${result.email}, email_source_url = ${result.sourceUrl}
+        SET email = ${result.email}, email_source_url = ${result.sourceUrl}, updated_at = NOW()
         WHERE id = ${id}
       `;
       persisted = true;

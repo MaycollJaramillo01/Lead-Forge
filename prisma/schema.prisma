@@ -1,6 +1,5 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["driverAdapters"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
@@ -9,178 +8,139 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         String   @default("admin")
-  createdAt    DateTime @default(now())
+model export_history {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String   @db.Uuid
+  task_ids    String[] @db.Uuid
+  leads_count Int      @default(0)
+  filename    String
+  exported_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([user_id], map: "idx_export_history_user")
 }
 
-model Category {
-  id            String     @id @default(cuid())
-  name          String
-  parentId      String?
-  parent        Category?  @relation("Tree", fields: [parentId], references: [id])
-  children      Category[] @relation("Tree")
-  naicsCode     String?
-  osmTags       Json? // {craft:"roofer"} etc.
-  fsqCategoryId String?
-  leads         Lead[]
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model leads {
+  id                   BigInt        @id @default(autoincrement())
+  task_id              String?       @db.Uuid
+  source               String?       @default("yellow_pages")
+  name                 String
+  phone                String?
+  website              String?
+  street               String?
+  city                 String?
+  region               String?
+  postal_code          String?
+  address              String?
+  category             String?
+  source_url           String?
+  keyword              String?
+  location             String?
+  country              String?       @default("US")
+  raw_location         String?
+  created_at           DateTime?     @default(now()) @db.Timestamptz(6)
+  business_profile     String?
+  is_active            Boolean?      @default(true)
+  latitude             Float?
+  longitude            Float?
+  email                String?
+  email_source_url     String?
+  normalized_name      String?
+  dedupe_key           String?
+  opportunity_score    Int           @default(0)
+  website_fit_score    Int           @default(0)
+  ads_fit_score        Int           @default(0)
+  contactability_score Int           @default(0)
+  opportunity_band     String        @default("cold")
+  score_breakdown      Json          @default("{}")
+  score_version        Int           @default(1)
+  audit_data           Json?
+  source_metadata      Json?
+  audited_at           DateTime?     @db.Timestamptz(6)
+  last_seen_at         DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime      @default(now()) @db.Timestamptz(6)
+  scrape_tasks         scrape_tasks? @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  task_leads           task_leads[]
+
+  @@index([normalized_name], map: "leads_normalized_name")
+  @@index([opportunity_score(sort: Desc), created_at(sort: Desc)], map: "leads_opportunity_rank")
 }
 
-model Location {
-  id           String  @id @default(cuid())
-  state        String
-  county       String?
-  city         String?
-  zip          String?
-  lat          Float?
-  lon          Float?
-  bbox         Json? // [minLat,minLon,maxLat,maxLon]
-  estabCount   Int? // Census ZBP/CBP
-  naicsDensity Json? // {"238160":42}
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model login_requests {
+  id           String   @id
+  email        String
+  requested_at DateTime @db.Timestamptz(6)
+  ip_address   String?
+  user_agent   String?
+  status       String
 
-  @@index([state, zip])
+  @@index([status], map: "idx_login_requests_status")
 }
 
-model Lead {
-  id             String  @id @default(cuid())
-  businessName   String
-  normalizedName String
-  categoryId     String?
-  category       Category? @relation(fields: [categoryId], references: [id])
-  industry       String?
-  address        String?
-  city           String?
-  state          String?
-  zip            String?
-  country        String  @default("US")
-  phone          String?
-  website        String?
-  email          String?
-  latitude       Float?
-  longitude      Float?
-  businessStatus String? // operational|closed|unknown
-  dedupeKey      String  @unique // normalize(name)+zip+phone
-  status         String  @default("new") // new|audited|scored|enriched|exported|dnc
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  sources        LeadSource[]
-  audits         LeadAudit[]
-  scores         LeadScore[]
-  enrichmentJobs EnrichmentJob[]
-
-  @@index([state, zip, industry])
-  @@index([normalizedName])
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model scrape_tasks {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  keyword         String
+  location        String
+  sources         String[]     @default([])
+  notes           String?
+  status          String?      @default("queued")
+  leads_count     Int?         @default(0)
+  provider        String?      @default("yellow_pages")
+  created_at      DateTime?    @default(now()) @db.Timestamptz(6)
+  finished_at     DateTime?    @db.Timestamptz(6)
+  review_reason   String?
+  request_payload Json         @default("{}")
+  attempt_count   Int          @default(0)
+  leads           leads[]
+  task_leads      task_leads[]
 }
 
-model LeadSource {
-  id         String   @id @default(cuid())
-  leadId     String
-  lead       Lead     @relation(fields: [leadId], references: [id])
-  source     String // openstreetmap|geoapify|foursquare|google_places|dataforseo|socrata
-  sourceId   String
-  rawTags    Json?
-  sourceUrl  String?
-  capturedAt DateTime @default(now())
-
-  @@unique([source, sourceId])
+model task_locks {
+  lock_key   String   @id
+  locked_at  DateTime @db.Timestamptz(6)
+  expires_at DateTime @db.Timestamptz(6)
 }
 
-model LeadAudit {
-  id                 String   @id @default(cuid())
-  leadId             String
-  lead               Lead     @relation(fields: [leadId], references: [id])
-  hasWebsite         Boolean  @default(false)
-  httpStatus         Int?
-  hasHttps           Boolean  @default(false)
-  isMobileFriendly   Boolean?
-  perfScore          Float?
-  seoScore           Float?
-  accessibilityScore Float?
-  lcpMs              Int?
-  cls                Float?
-  inpMs              Int?
-  inCrux             Boolean  @default(false)
-  techStack          Json? // {cms:"Wix"}
-  auditSource        String? // pagespeed|crux|cheerio|dataforseo
-  auditedAt          DateTime @default(now())
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model users {
+  id            String   @id @db.Uuid
+  email         String   @unique
+  role          String   @default("user")
+  approved      Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+  name          String?  @default("")
+  password_hash String?
+
+  @@index([approved], map: "idx_users_approved")
+  @@index([email], map: "idx_users_email")
+  @@index([role], map: "idx_users_role")
 }
 
-model LeadScore {
-  id             String   @id @default(cuid())
-  leadId         String
-  lead           Lead     @relation(fields: [leadId], references: [id])
-  painScore      Int // 0-100
-  scoreBreakdown Json
-  priority       String // hot|warm|cold
-  scoredAt       DateTime @default(now())
+model api_usage_logs {
+  id           BigInt   @id @default(autoincrement())
+  provider     String
+  endpoint     String
+  http_status  Int?
+  credits_used Float    @default(0)
+  cost_usd     Float    @default(0)
+  request_hash String?
+  cached       Boolean  @default(false)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([provider, created_at], map: "api_usage_logs_provider_created_at")
 }
 
-model EnrichmentJob {
-  id          String    @id @default(cuid())
-  leadId      String
-  lead        Lead      @relation(fields: [leadId], references: [id])
-  provider    String
-  type        String // email|reputation|legal|tech
-  status      String    @default("pending")
-  request     Json?
-  response    Json?
-  costCredits Float?
-  createdAt   DateTime  @default(now())
-  completedAt DateTime?
-}
+model task_leads {
+  task_id      String       @db.Uuid
+  lead_id      BigInt
+  matched_at   DateTime     @default(now()) @db.Timestamptz(6)
+  leads        leads        @relation(fields: [lead_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  scrape_tasks scrape_tasks @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-model ApiUsageLog {
-  id          String   @id @default(cuid())
-  provider    String
-  endpoint    String
-  httpStatus  Int?
-  creditsUsed Float    @default(0)
-  costUsd     Float    @default(0)
-  requestHash String?
-  cached      Boolean  @default(false)
-  createdAt   DateTime @default(now())
-
-  @@index([provider, createdAt])
-}
-
-model Export {
-  id          String   @id @default(cuid())
-  destination String // csv|sheets|gohighlevel
-  filter      Json
-  leadIds     Json
-  rowCount    Int
-  fileUrl     String?
-  createdAt   DateTime @default(now())
-}
-
-model DoNotContact {
-  id        String   @id @default(cuid())
-  matchType String // email|phone|domain|business
-  value     String
-  reason    String?
-  source    String?
-  createdAt DateTime @default(now())
-
-  @@unique([matchType, value])
-}
-
-model Campaign {
-  id        String   @id @default(cuid())
-  name      String
-  state     String?
-  city      String?
-  zip       String?
-  county    String?
-  radiusKm  Int?
-  centerLat Float?
-  centerLon Float?
-  industry  String
-  status    String   @default("queued") // queued|discovering|auditing|scoring|done|error
-  stats     Json?
-  createdAt DateTime @default(now())
+  @@id([task_id, lead_id])
+  @@index([lead_id], map: "task_leads_lead_id")
 }

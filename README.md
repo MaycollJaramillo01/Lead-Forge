@@ -1,126 +1,110 @@
 # LeadForge
 
-Internal lead-generation platform: discovers local US businesses, audits their
-digital presence, computes a **pain score** (how bad their web presence is — or
-whether they have one), and surfaces the best prospects for web/SEO/landing-page
-sales.
+Internal platform for finding local US businesses and prioritizing those most
+likely to need a website or paid-ad campaign.
 
-The core insight: the signal isn't perfect firmographic data, it's **digital
-pain** — no website / slow site / not mobile-friendly / no HTTPS / cheap builder
-/ low rating. That signal is free: OpenStreetMap (does it have a `website`?) +
-PageSpeed Insights (is the site bad?).
+The ranking is transparent and uses observable signals only:
 
-## Stack
+- digital need: no site, unreachable/slow site, poor mobile support, no HTTPS;
+- commercial readiness: active business, service category, address;
+- contactability: public phone, email, website/contact path;
+- service fit: separate website and Ads scores.
 
-Next.js 15 (App Router, TS) · Neon Postgres · Prisma (Neon driver adapter) ·
-Inngest (job orchestration) · NextAuth · Tailwind · Vitest · Vercel.
+It does not infer protected traits or guarantee that a business will buy.
 
-## Status
+## Architecture
 
-Implemented: **M1** (foundation) + **M2** (discovery) + the **M3** scoring core.
+Next.js App Router · Neon Postgres · Prisma migrations/introspection · Inngest ·
+NextAuth · Tailwind · Vitest.
 
-- `discover → normalize/dedupe → audit → score → enrich` Inngest pipeline
-- Overpass (no key) + Geoapify adapters; PageSpeed / CrUX / Census / Hunter wired
-- pain score (§9) + pg_trgm fuzzy dedupe + robots.txt-aware Cheerio audit
-- `/leads`, `/campaigns` dashboard; REST under `/api`
-- Public-email discovery from a business website (homepage + linked contact pages,
-  robots-aware) and `wa.me` contact links for valid E.164 phone formats
-- Latino-audience targeting uses priority markets and public Spanish-language or
-  self-identification signals; it does not infer an owner's ethnicity from surnames
-- 36 unit tests (scoring, normalize, Overpass, audit/contact parsers) — run with no creds
+`scrape_tasks`, `leads`, and `task_leads` are the single live data model. The
+request flow is:
 
-Not yet built (M4–M5): Census markets UI, CSV/Sheets/GoHighLevel export,
-DoNotContact enforcement in export, budget-guard auto-degrade UI, reaudit cron
-handler, Playwright SPA fallback.
+```text
+POST /api/campaigns -> scrape_tasks(queued) -> Inngest event
+  -> discover -> normalize/dedupe -> audit -> opportunity score -> persist
+  -> scrape_tasks(completed|error)
+```
+
+The POST returns `taskId` immediately. The UI polls `/api/tasks?id=<taskId>`.
+Inngest retries failed background executions.
 
 ## Setup
 
-1. **Install**
+1. Install dependencies:
 
    ```bash
    npm install
-   npx prisma generate
    ```
 
-2. **Neon** — create a project, copy both connection strings into `.env`
-   (copy from `.env.example`):
-   - `DATABASE_URL` = the **pooled** (`-pooler`) string (app runtime)
-   - `DIRECT_URL` = the **direct** string (migrations)
+2. Copy `.env.example` to `.env` and configure `DATABASE_URL`, `DIRECT_URL`,
+   `AUTH_SECRET`, and Inngest keys.
 
-3. **Migrate + enable pg_trgm**
+3. Apply migrations:
 
    ```bash
-   npx prisma migrate dev --name init          # creates tables (uses DIRECT_URL)
-   psql "$DIRECT_URL" -f prisma/sql/001_pg_trgm.sql   # extension + GIN index
-   npm run db:seed                             # categories ↔ NAICS ↔ OSM tags
+   npm run prisma:deploy
    ```
 
-4. **Auth** — set `AUTH_SECRET` (`openssl rand -base64 32`), `ADMIN_EMAIL`,
-   `ADMIN_PASSWORD`. Sign in at `/login`.
-
-5. **Inngest** — `npx inngest-cli@latest dev` locally (points at
-   `/api/inngest`); set `INNGEST_EVENT_KEY` / `INNGEST_SIGNING_KEY` in prod.
-
-6. **Google Places (optional, live search)** — in Google Cloud, enable
-   [Places API (New)](https://developers.google.com/maps/documentation/places/web-service/cloud-setup),
-   attach a billing account, create a server API key restricted to that API, and
-   set `GOOGLE_PLACES_API_KEY`. The configured field mask uses the Text Search
-   Enterprise SKU because it requests phone and website. Google currently includes
-   1,000 free Enterprise searches per month; LeadForge defaults to a 900-request
-   internal cap (`BUDGET_GOOGLE_PLACES_MONTHLY`) and at most three query variants per
-   search (`GOOGLE_PLACES_MAX_QUERIES`). Configure a Cloud Billing budget/alert too.
-
-7. **Run**
+4. Create or update the approved admin user:
 
    ```bash
+   npm run user:create -- "Admin" admin@example.com "strong-password"
+   ```
+
+5. Start Inngest locally and then Next.js:
+
+   ```bash
+   npx inngest-cli@latest dev
    npm run dev
    ```
 
-## Try it
+## Search sources
 
-```bash
-curl -X POST http://localhost:3000/api/campaigns \
-  -H 'content-type: application/json' \
-  -d '{"state":"TX","city":"Dallas","industry":"roofing"}'
-```
+- OpenStreetMap is the persistent primary discovery source.
+- Geoapify can expand ZIP/bounded searches when `GEOAPIFY_API_KEY` is set.
+- Google Places is a transient, server-only explorer; results are not persisted
+  or exported.
+- Standard Yelp Places is disabled for commercial prospecting unless a written
+  commercial agreement explicitly permits the intended use.
 
-The campaign fans out: Overpass discovers roofers in the Dallas admin area
-(no API key needed), they're deduped, audited, and scored. Watch them appear at
-`/leads` (sorted by pain score). Businesses with no website score highest.
+## Opportunity scoring
 
-## Scripts
+Every persistent lead stores:
 
-| Command | Does |
+- `opportunity_score` and `opportunity_band`;
+- `website_fit_score`;
+- `ads_fit_score`;
+- `contactability_score`;
+- `score_breakdown` and the recommended service.
+
+Leads are sorted by opportunity and contactability, not capture time. Records
+without a usable public contact path are capped below the sales-ready threshold.
+
+## Commands
+
+| Command | Purpose |
 |---|---|
-| `npm run dev` | Next dev server |
-| `npm run build` | `prisma generate` + production build |
-| `npm test` | Vitest (no DB/credentials required) |
-| `npm run db:seed` | Seed industry → NAICS/OSM categories |
+| `npm run dev` | Start Next.js |
+| `npm run build` | Generate Prisma Client and build production assets |
+| `npm test` | Run unit and API route tests |
+| `npm run prisma:deploy` | Apply committed migrations |
+| `npm run user:create -- ...` | Create/update an approved admin |
+| `npm run leads:rescore` | Recompute stored opportunity scores without provider calls |
+| `npm run sweep:latino-construction` | Queue the rotating priority-market tasks |
 
-## Compliance notes (see `src/lib/compliance`)
+## Compliance
 
-- robots.txt is checked before any Cheerio HTML fetch.
-- Google Places is a live-only explorer: Google Maps content is returned with
-  `Cache-Control: no-store`, visually attributed, and is not inserted into leads or
-  exposed through CSV export. Place IDs are the only Places values Google permits
-  storing indefinitely.
-- Persistable data: OSM (© OpenStreetMap contributors) / Foursquare / Census / own audits.
-- `source` + `captured_at` recorded on every `LeadSource` for traceability.
-- `DoNotContact` must be consulted before any outreach/export; the current CSV
-  route does not enforce it yet and must not be treated as outreach-ready.
-- `wa.me` does not expose whether a number is registered. LeadForge labels the
-  account status as unconfirmed; reliable confirmation requires an official
-  WhatsApp Business Platform delivery status and must not be used to send
-  unsolicited validation messages.
-- Email discovery only reads addresses explicitly published on the business's own
-  public website and records the source page for human review.
+- Website audits respect `robots.txt`.
+- Google Places responses use `Cache-Control: no-store` and remain transient.
+- Yelp API content is neither persisted nor exported; legacy Yelp rows and CSVs
+  were removed.
+- Source and task associations are retained for traceability.
+- Public contact data must be reviewed before outreach.
 
-The public pages `/legal/terms` and `/legal/privacy` cover the Google Maps terms and
-privacy references required for the optional Places integration. Google Business
-Profile API is intentionally not used: it manages listings owned by or authorized to
-the signed-in merchant and is not a public prospecting API.
+See [docs/data-retention.md](docs/data-retention.md) for the source policy.
 
 ## Secrets
 
-`.env.example` is committed — keep **real keys out of it**. Put them in `.env`
-(gitignored). Rotate any key that has been committed.
+Keep real credentials in `.env` or the deployment secret store. Never prefix
+server API keys with `NEXT_PUBLIC_` and rotate any credential that was exposed.

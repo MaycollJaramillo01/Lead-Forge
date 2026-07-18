@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { db } from "@/lib/db";
+import { getSql } from "@/lib/db";
 
 export function requestHash(parts: Record<string, unknown>): string {
   return createHash("sha256")
@@ -18,55 +18,51 @@ interface LogArgs {
   cached?: boolean;
 }
 
-/** Best-effort usage log; never throws (logging must not break a job). */
+/** Best-effort usage log; logging never breaks a discovery job. */
 export async function logUsage(args: LogArgs): Promise<void> {
   try {
-    await db.apiUsageLog.create({
-      data: {
-        provider: args.provider,
-        endpoint: args.endpoint,
-        httpStatus: args.httpStatus,
-        creditsUsed: args.creditsUsed ?? 0,
-        costUsd: args.costUsd ?? 0,
-        requestHash: args.requestHash,
-        cached: args.cached ?? false,
-      },
-    });
-  } catch (err) {
-    console.error("[usage] failed to log", args.provider, err);
+    const sql = getSql();
+    await sql`
+      INSERT INTO api_usage_logs (
+        provider, endpoint, http_status, credits_used,
+        cost_usd, request_hash, cached
+      ) VALUES (
+        ${args.provider}, ${args.endpoint}, ${args.httpStatus ?? null},
+        ${args.creditsUsed ?? 0}, ${args.costUsd ?? 0},
+        ${args.requestHash ?? null}, ${args.cached ?? false}
+      )
+    `;
+  } catch (error) {
+    console.error("[usage] failed to log", args.provider, error);
   }
 }
 
-/**
- * Budget guard: returns true if today's request count for a provider is still
- * under its daily cap (env BUDGET_<PROVIDER>_DAILY). Used to degrade/pause
- * before burning a free tier.
- */
-export async function withinDailyBudget(
-  provider: string,
-  envKey: string,
-): Promise<boolean> {
-  const cap = Number(process.env[envKey] ?? "0");
-  if (!cap) return true; // no cap configured => allow
-  const since = new Date();
-  since.setHours(0, 0, 0, 0);
-  const used = await db.apiUsageLog.count({
-    where: { provider, cached: false, createdAt: { gte: since } },
-  });
-  return used < cap;
-}
-
-/** Monthly variant used by providers whose free allowance resets by SKU/month. */
-export async function withinMonthlyBudget(
-  provider: string,
-  envKey: string,
-): Promise<boolean> {
+export async function withinDailyBudget(provider: string, envKey: string): Promise<boolean> {
   const cap = Number(process.env[envKey] ?? "0");
   if (!cap) return true;
-  const now = new Date();
-  const since = new Date(now.getFullYear(), now.getMonth(), 1);
-  const used = await db.apiUsageLog.count({
-    where: { provider, cached: false, createdAt: { gte: since } },
-  });
-  return used < cap;
+  const sql = getSql();
+  const rows = await sql`
+    SELECT COUNT(*)::int AS used
+    FROM api_usage_logs
+    WHERE provider = ${provider}
+      AND cached = false
+      AND created_at >= DATE_TRUNC('day', NOW())
+  `;
+  const [row] = rows as Array<Record<string, unknown>>;
+  return Number(row.used) < cap;
+}
+
+export async function withinMonthlyBudget(provider: string, envKey: string): Promise<boolean> {
+  const cap = Number(process.env[envKey] ?? "0");
+  if (!cap) return true;
+  const sql = getSql();
+  const rows = await sql`
+    SELECT COUNT(*)::int AS used
+    FROM api_usage_logs
+    WHERE provider = ${provider}
+      AND cached = false
+      AND created_at >= DATE_TRUNC('month', NOW())
+  `;
+  const [row] = rows as Array<Record<string, unknown>>;
+  return Number(row.used) < cap;
 }

@@ -14,6 +14,7 @@ export const createCampaignSchema = z
     radiusKm: z.number().int().positive().max(200).optional(),
     centerLat: z.number().min(-90).max(90).optional(),
     centerLon: z.number().min(-180).max(180).optional(),
+    provider: z.enum(["overpass", "latino_construction"]).default("overpass"),
   })
   .refine(
     (d) =>
@@ -29,8 +30,11 @@ export const leadsQuerySchema = z.object({
   state: z.string().optional(),
   zip: z.string().optional(),
   industry: z.string().optional(),
+  source: z.string().optional(),
+  task: z.string().uuid().optional(),
   priority: z.enum(["hot", "warm", "cold"]).optional(),
   minScore: z.coerce.number().int().min(0).max(100).optional(),
+  service: z.enum(["website", "ads"]).optional(),
   take: z.coerce.number().int().min(1).max(200).default(50),
   skip: z.coerce.number().int().min(0).default(0),
 });

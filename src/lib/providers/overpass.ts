@@ -53,8 +53,11 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
   }
   if (p.city) {
     // Disambiguate by state via admin boundaries when provided.
-    const stateFilter = p.state ? `area["name"="${p.state}"]["admin_level"="4"]->.st;\n` : "";
-    const cityArea = p.state
+    const stateCode = p.state?.trim().toUpperCase();
+    const stateFilter = stateCode
+      ? `area["ISO3166-2"="US-${stateCode}"]["admin_level"="4"]->.st;\n`
+      : "";
+    const cityArea = stateCode
       ? `area["name"="${p.city}"]["boundary"="administrative"](area.st)->.searchArea;`
       : `area["name"="${p.city}"]["boundary"="administrative"]->.searchArea;`;
     return { clause: "(area.searchArea)", preamble: `${stateFilter}${cityArea}\n` };

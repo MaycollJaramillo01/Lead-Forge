@@ -1,5 +1,5 @@
 import axios from "axios";
-import { logUsage, withinDailyBudget } from "@/lib/usage/log";
+import { logUsage, withinMonthlyBudget } from "@/lib/usage/log";
 
 const URL = "https://api.hunter.io/v2/domain-search";
 
@@ -16,7 +16,7 @@ export interface HunterResult {
 export async function findEmail(domain: string): Promise<HunterResult> {
   const key = process.env.HUNTER_API_KEY;
   if (!key) return { email: null, confidence: null, raw: null };
-  if (!(await withinDailyBudget("hunter", "BUDGET_HUNTER_MONTHLY"))) {
+  if (!(await withinMonthlyBudget("hunter", "BUDGET_HUNTER_MONTHLY"))) {
     return { email: null, confidence: null, raw: { skipped: "budget" } };
   }
   try {

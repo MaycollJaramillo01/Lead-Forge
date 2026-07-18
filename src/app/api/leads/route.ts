@@ -1,61 +1,57 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
-import { db } from "@/lib/db";
+import { auth } from "@/auth";
+import { getSql } from "@/lib/db";
 import { leadsQuerySchema } from "@/lib/validation";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const parsed = leadsQuerySchema.safeParse(
-    Object.fromEntries(url.searchParams),
-  );
+  const session = await auth();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const parsed = leadsQuerySchema.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!parsed.success) {
     return NextResponse.json(
       { error: "validation", issues: parsed.error.flatten() },
       { status: 400 },
     );
   }
-  const q = parsed.data;
-
-  const where: Prisma.LeadWhereInput = {};
-  if (q.state) where.state = q.state;
-  if (q.zip) where.zip = q.zip;
-  if (q.industry) where.industry = q.industry;
-
-  const leads = await db.lead.findMany({
-    where,
-    take: q.take,
-    skip: q.skip,
-    orderBy: { createdAt: "desc" },
-    include: {
-      scores: { orderBy: { scoredAt: "desc" }, take: 1 },
-      audits: { orderBy: { auditedAt: "desc" }, take: 1 },
-    },
-  });
-
-  // priority / minScore filter against the latest score (post-query: scores are
-  // 1:1-ish per lead and the dataset per page is small).
-  const filtered = leads.filter((l) => {
-    const s = l.scores[0];
-    if (q.priority && s?.priority !== q.priority) return false;
-    if (q.minScore != null && (s?.painScore ?? -1) < q.minScore) return false;
-    return true;
-  });
-
-  const rows = filtered.map((l) => ({
-    id: l.id,
-    businessName: l.businessName,
-    city: l.city,
-    state: l.state,
-    zip: l.zip,
-    industry: l.industry,
-    website: l.website,
-    phone: l.phone,
-    status: l.status,
-    hasWebsite: l.audits[0]?.hasWebsite ?? null,
-    perfScore: l.audits[0]?.perfScore ?? null,
-    painScore: l.scores[0]?.painScore ?? null,
-    priority: l.scores[0]?.priority ?? null,
-  }));
-
-  return NextResponse.json({ count: rows.length, leads: rows });
+  const query = parsed.data;
+  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
+  const values: unknown[] = [];
+  let index = 1;
+  if (query.state) { conditions.push(`l.region = $${index++}`); values.push(query.state); }
+  if (query.zip) { conditions.push(`l.postal_code = $${index++}`); values.push(query.zip); }
+  if (query.industry) { conditions.push(`l.keyword = $${index++}`); values.push(query.industry); }
+  if (query.source) { conditions.push(`l.source = $${index++}`); values.push(query.source); }
+  if (query.priority) { conditions.push(`l.opportunity_band = $${index++}`); values.push(query.priority); }
+  if (query.minScore != null) { conditions.push(`l.opportunity_score >= $${index++}`); values.push(query.minScore); }
+  if (query.service) {
+    conditions.push(`l.score_breakdown->>'recommended_service' = $${index++}`);
+    values.push(query.service);
+  }
+  if (query.task) {
+    conditions.push(`EXISTS (
+      SELECT 1 FROM task_leads tl
+      WHERE tl.lead_id = l.id AND tl.task_id = $${index++}
+    )`);
+    values.push(query.task);
+  }
+  values.push(query.take, query.skip);
+  const sql = getSql();
+  const rows = await sql(`
+    SELECT l.id, l.name, l.category, l.city, l.region, l.postal_code,
+           l.website, l.phone, l.email, l.source, l.is_active,
+           l.opportunity_score, l.website_fit_score, l.ads_fit_score,
+           l.contactability_score, l.opportunity_band,
+           l.score_breakdown->>'recommended_service' AS recommended_service,
+           l.created_at
+    FROM leads l
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY l.opportunity_score DESC, l.contactability_score DESC, l.created_at DESC
+    LIMIT $${index++} OFFSET $${index}
+  `, values) as Array<Record<string, unknown>>;
+  return NextResponse.json(
+    { count: rows.length, leads: rows },
+    { headers: { "Cache-Control": "no-store, max-age=0" } },
+  );
 }
