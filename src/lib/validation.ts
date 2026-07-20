@@ -14,6 +14,7 @@ export const createCampaignSchema = z
     radiusKm: z.number().int().positive().max(200).optional(),
     centerLat: z.number().min(-90).max(90).optional(),
     centerLon: z.number().min(-180).max(180).optional(),
+    requirePhone: z.boolean().default(false),
     provider: z.enum(["overpass", "latino_construction"]).default("overpass"),
   })
   .refine(

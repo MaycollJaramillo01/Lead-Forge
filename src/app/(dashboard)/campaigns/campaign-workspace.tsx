@@ -6,10 +6,12 @@ import { CampaignForm } from "./campaign-form";
 import { GooglePlacesSearch } from "./google-places-search";
 import { LatinoConstructionSearch } from "./latino-construction-search";
 import { NicheForm } from "./niche-form";
+import { UnitedKingdomSearch } from "./united-kingdom-search";
 
 const TABS = [
   { id: "construction", label: "Construcción latina" },
   { id: "google", label: "Mejor oportunidad" },
+  { id: "uk", label: "Reino Unido" },
   { id: "general", label: "Búsqueda general" },
   { id: "batch", label: "Lotes rápidos" },
 ] as const;
@@ -37,6 +39,7 @@ export function CampaignWorkspace({
       <div className="p-5 sm:p-7 lg:p-9">
         {active === "construction" && <LatinoConstructionSearch />}
         {active === "google" && <GooglePlacesSearch markets={marketRecommendations} />}
+        {active === "uk" && <UnitedKingdomSearch />}
         {active === "general" && <CampaignForm />}
         {active === "batch" && <NicheForm />}
       </div>

@@ -14,6 +14,11 @@ export default async function LeadsPage({
   const conditions: string[] = [];
   const values: unknown[] = [];
   let idx = 1;
+  let taskJoin = "";
+  let nameSelect = "l.name";
+  let phoneSelect = "l.phone";
+  let sourceSelect = "l.source";
+  let createdAtSelect = "l.created_at";
 
   conditions.push(`LOWER(COALESCE(l.source, '')) <> 'yelp'`);
   if (sp.state) { conditions.push(`l.region = $${idx++}`); values.push(sp.state); }
@@ -26,22 +31,24 @@ export default async function LeadsPage({
     values.push(sp.service);
   }
   if (sp.task) {
-    conditions.push(`EXISTS (
-      SELECT 1 FROM task_leads tl
-      WHERE tl.lead_id = l.id AND tl.task_id = $${idx++}
-    )`);
+    taskJoin = `JOIN task_leads selected_tl
+      ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${idx++}`;
     values.push(sp.task);
+    nameSelect = "selected_tl.business_name_snapshot";
+    phoneSelect = "selected_tl.phone_snapshot";
+    sourceSelect = "COALESCE(selected_tl.source_snapshot, l.source)";
+    createdAtSelect = "selected_tl.captured_at";
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const leadsQuery = `
-    SELECT l.id, l.name, l.category, l.city, l.region, l.postal_code,
-           l.website, l.phone, l.email, l.source, l.is_active,
+    SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
+           l.website, ${phoneSelect} AS phone, l.email, ${sourceSelect} AS source, l.is_active,
            l.opportunity_score, l.website_fit_score, l.ads_fit_score,
            l.contactability_score, l.opportunity_band,
            l.score_breakdown->>'recommended_service' AS recommended_service,
-           l.created_at
-    FROM leads l ${where}
+           ${createdAtSelect} AS created_at
+    FROM leads l ${taskJoin} ${where}
     ORDER BY l.opportunity_score DESC, l.contactability_score DESC, l.created_at DESC
     LIMIT 200
   `;
@@ -57,6 +64,7 @@ export default async function LeadsPage({
   }
   const exportUrl = `/api/leads/export?${exportParams}`;
   const hasFilters = Boolean(sp.state || sp.zip || sp.industry || sp.source || sp.score || sp.service || sp.task);
+  const detailQuery = sp.task ? `?task=${encodeURIComponent(sp.task)}` : "";
 
   return (
     <div className="space-y-7">
@@ -112,7 +120,7 @@ export default async function LeadsPage({
       ) : (
         <>
           <div className="grid gap-3 md:hidden">
-            {leads.map((lead) => <LeadCard key={String(lead.id)} lead={lead} />)}
+            {leads.map((lead) => <LeadCard key={String(lead.id)} lead={lead} detailQuery={detailQuery} />)}
           </div>
           <section className="hidden overflow-hidden rounded-[1.2rem] border border-border bg-white/[0.72] md:block">
             <div className="overflow-x-auto">
@@ -123,13 +131,13 @@ export default async function LeadsPage({
                 <tbody className="divide-y divide-border/80">
                   {leads.map((lead) => (
                     <tr key={String(lead.id)} className="group hover:bg-muted/[0.35]">
-                      <td className="max-w-xs px-6 py-4"><Link href={`/leads/${lead.id}`} className="font-semibold group-hover:text-primary">{String(lead.name)}</Link><p className="mt-1 text-xs text-muted-foreground">{lead.website ? "Con sitio web" : "Sin sitio web"}</p></td>
+                      <td className="max-w-xs px-6 py-4"><Link href={`/leads/${lead.id}${detailQuery}`} className="font-semibold group-hover:text-primary">{String(lead.name)}</Link><p className="mt-1 text-xs text-muted-foreground">{lead.website ? "Con sitio web" : "Sin sitio web"}</p></td>
                       <td className="px-6 py-4"><span className={`inline-flex min-w-12 justify-center rounded-[0.45rem] px-2.5 py-1 font-mono text-xs font-semibold ${Number(lead.opportunity_score) >= 70 ? "bg-emerald-50 text-emerald-700" : Number(lead.opportunity_score) >= 50 ? "bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}>{String(lead.opportunity_score ?? 0)}</span><p className="mt-1 text-[11px] uppercase text-muted-foreground">{String(lead.opportunity_band ?? "cold")}</p></td>
                       <td className="px-6 py-4"><span className="font-semibold">{lead.recommended_service === "ads" ? "Campañas Ads" : "Sitio web"}</span><p className="mt-1 text-[11px] text-muted-foreground">Web {String(lead.website_fit_score ?? 0)} · Ads {String(lead.ads_fit_score ?? 0)}</p></td>
                       <td className="px-6 py-4 text-muted-foreground">{lead.city ? String(lead.city) : "—"}{lead.region ? `, ${lead.region}` : ""}<p className="mt-1 font-mono text-[11px]">{lead.postal_code ? String(lead.postal_code) : ""}</p></td>
                       <td className="max-w-xs px-6 py-4 text-muted-foreground">{lead.category ? String(lead.category) : "—"}</td>
                       <td className="px-6 py-4"><p className="font-mono text-xs">{lead.phone ? String(lead.phone) : "Sin teléfono"}</p><p className={`mt-1 text-xs ${lead.is_active ? "text-primary" : "text-muted-foreground"}`}>{lead.is_active ? "Activo" : "Sin confirmar"}</p></td>
-                      <td className="px-6 py-4 text-right"><Link href={`/leads/${lead.id}`} aria-label={`Abrir ${lead.name}`} className="inline-grid h-9 w-9 place-items-center rounded-[0.6rem] border border-border group-hover:border-primary/40 group-hover:text-primary"><ArrowRight className="h-4 w-4" /></Link></td>
+                      <td className="px-6 py-4 text-right"><Link href={`/leads/${lead.id}${detailQuery}`} aria-label={`Abrir ${lead.name}`} className="inline-grid h-9 w-9 place-items-center rounded-[0.6rem] border border-border group-hover:border-primary/40 group-hover:text-primary"><ArrowRight className="h-4 w-4" /></Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -142,9 +150,9 @@ export default async function LeadsPage({
   );
 }
 
-function LeadCard({ lead }: { lead: Record<string, unknown> }) {
+function LeadCard({ lead, detailQuery }: { lead: Record<string, unknown>; detailQuery: string }) {
   return (
-    <Link href={`/leads/${lead.id}`} className="rounded-[1rem] border border-border bg-white/[0.72] p-4 active:scale-[0.99]">
+    <Link href={`/leads/${lead.id}${detailQuery}`} className="rounded-[1rem] border border-border bg-white/[0.72] p-4 active:scale-[0.99]">
       <div className="flex items-start justify-between gap-4"><div><p className="font-semibold">{String(lead.name)}</p><p className="mt-1 text-xs text-muted-foreground">{lead.city ? String(lead.city) : "—"}{lead.region ? `, ${lead.region}` : ""}</p></div><ArrowRight className="h-4 w-4 text-muted-foreground" /></div>
       <p className="mt-4 text-xs leading-5 text-muted-foreground">{lead.category ? String(lead.category) : "Sin categoría"}</p>
       <div className="mt-4 flex items-center justify-between gap-3 text-xs"><span className="rounded-[0.4rem] bg-muted px-2 py-1 font-mono font-semibold">Score {String(lead.opportunity_score ?? 0)}</span><span className="font-semibold text-primary">{lead.recommended_service === "ads" ? "Campañas Ads" : "Sitio web"}</span></div>

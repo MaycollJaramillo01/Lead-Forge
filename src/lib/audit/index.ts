@@ -17,6 +17,7 @@ export interface AuditResult {
   inpMs: number | null;
   inCrux: boolean;
   techStack: Record<string, unknown> | null;
+  publicPhone: string | null;
   auditSource: string;
 }
 
@@ -33,6 +34,7 @@ const NO_WEBSITE: AuditResult = {
   inpMs: null,
   inCrux: false,
   techStack: null,
+  publicPhone: null,
   auditSource: "none",
 };
 
@@ -75,6 +77,7 @@ export async function runAudit(website: string | null | undefined): Promise<Audi
     techStack: cheerioRes.cms
       ? { cms: cheerioRes.cms, cheapBuilder: cheerioRes.cheapBuilder, hasContactForm: cheerioRes.hasContactForm }
       : { hasContactForm: cheerioRes.hasContactForm },
+    publicPhone: cheerioRes.publicPhone,
     auditSource: sources.join("+"),
   };
 }

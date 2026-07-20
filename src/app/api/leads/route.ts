@@ -19,6 +19,11 @@ export async function GET(req: Request) {
   const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
   const values: unknown[] = [];
   let index = 1;
+  let taskJoin = "";
+  let nameSelect = "l.name";
+  let phoneSelect = "l.phone";
+  let sourceSelect = "l.source";
+  let createdAtSelect = "l.created_at";
   if (query.state) { conditions.push(`l.region = $${index++}`); values.push(query.state); }
   if (query.zip) { conditions.push(`l.postal_code = $${index++}`); values.push(query.zip); }
   if (query.industry) { conditions.push(`l.keyword = $${index++}`); values.push(query.industry); }
@@ -30,22 +35,24 @@ export async function GET(req: Request) {
     values.push(query.service);
   }
   if (query.task) {
-    conditions.push(`EXISTS (
-      SELECT 1 FROM task_leads tl
-      WHERE tl.lead_id = l.id AND tl.task_id = $${index++}
-    )`);
+    taskJoin = `JOIN task_leads selected_tl
+      ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${index++}`;
     values.push(query.task);
+    nameSelect = "selected_tl.business_name_snapshot";
+    phoneSelect = "selected_tl.phone_snapshot";
+    sourceSelect = "COALESCE(selected_tl.source_snapshot, l.source)";
+    createdAtSelect = "selected_tl.captured_at";
   }
   values.push(query.take, query.skip);
   const sql = getSql();
   const rows = await sql(`
-    SELECT l.id, l.name, l.category, l.city, l.region, l.postal_code,
-           l.website, l.phone, l.email, l.source, l.is_active,
+    SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
+           l.website, ${phoneSelect} AS phone, l.email, ${sourceSelect} AS source, l.is_active,
            l.opportunity_score, l.website_fit_score, l.ads_fit_score,
            l.contactability_score, l.opportunity_band,
            l.score_breakdown->>'recommended_service' AS recommended_service,
-           l.created_at
-    FROM leads l
+           ${createdAtSelect} AS created_at
+    FROM leads l ${taskJoin}
     WHERE ${conditions.join(" AND ")}
     ORDER BY l.opportunity_score DESC, l.contactability_score DESC, l.created_at DESC
     LIMIT $${index++} OFFSET $${index}

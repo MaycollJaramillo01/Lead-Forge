@@ -6,10 +6,32 @@ import { inspectWhatsAppNumber } from "@/lib/contact/whatsapp";
 import { ContactActions } from "./contact-actions";
 
 export const dynamic = "force-dynamic";
-export default async function LeadDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function LeadDetail({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ task?: string }>;
+}) {
   const { id } = await params;
+  const { task } = await searchParams;
+  const taskId = task && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(task)
+    ? task
+    : null;
   const db = neon(process.env.DATABASE_URL!);
-  const rows = await db`
+  const rows = taskId ? await db`
+    SELECT l.*,
+           tl.business_name_snapshot AS name,
+           tl.phone_snapshot AS phone,
+           COALESCE(tl.source_snapshot, l.source) AS source,
+           tl.captured_at AS created_at,
+           task.keyword, task.provider, task.location AS task_location
+    FROM leads l
+    JOIN task_leads tl ON tl.lead_id = l.id AND tl.task_id = ${taskId}
+    JOIN scrape_tasks task ON task.id = tl.task_id
+    WHERE l.id = ${id} AND LOWER(COALESCE(l.source, '')) <> 'yelp'
+    LIMIT 1
+  ` : await db`
     SELECT l.*, t.keyword, t.provider, t.location AS task_location
     FROM leads l
     LEFT JOIN LATERAL (
@@ -37,7 +59,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-7">
-      <Link href="/leads" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Volver a la base</Link>
+      <Link href={taskId ? `/leads?task=${encodeURIComponent(taskId)}` : "/leads"} className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /> Volver a la base</Link>
 
       <header className="grid gap-6 border-b border-border pb-8 lg:grid-cols-[1fr_auto] lg:items-end">
         <div>

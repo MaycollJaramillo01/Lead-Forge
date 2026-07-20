@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { discover } = vi.hoisted(() => ({ discover: vi.fn() }));
+const { discover, googlePlacesEnabled } = vi.hoisted(() => ({
+  discover: vi.fn(),
+  googlePlacesEnabled: vi.fn(),
+}));
 
 vi.mock("@/auth", () => ({
   auth: vi.fn().mockResolvedValue({ user: { email: "admin@example.com" } }),
@@ -11,7 +14,7 @@ vi.mock("@/lib/industry/map", () => ({
 }));
 
 vi.mock("@/lib/providers/googlePlaces", () => ({
-  googlePlacesEnabled: vi.fn().mockReturnValue(true),
+  googlePlacesEnabled,
   googlePlacesProvider: { discover },
 }));
 
@@ -20,6 +23,7 @@ import { POST } from "@/app/api/google-places/search/route";
 describe("Google Places search route", () => {
   beforeEach(() => {
     discover.mockReset();
+    googlePlacesEnabled.mockReset().mockReturnValue(true);
     process.env.GOOGLE_PLACES_API_KEY = "server-only-key";
   });
 
@@ -39,9 +43,37 @@ describe("Google Places search route", () => {
     }));
     const body = await response.json();
 
-    expect(response.status).toBe(502);
-    expect(body.error).toContain("API_KEY_HTTP_REFERRER_BLOCKED");
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("GOOGLE_PLACES_KEY_RESTRICTED");
+    expect(body.error).not.toContain("API_KEY_HTTP_REFERRER_BLOCKED");
     expect(JSON.stringify(body)).not.toContain(process.env.GOOGLE_PLACES_API_KEY);
     expect(body).not.toHaveProperty("browserFallback");
+  });
+
+  it("reports a missing server key without calling Google", async () => {
+    googlePlacesEnabled.mockReturnValue(false);
+
+    const response = await POST(new Request("http://localhost/api/google-places/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing", city: "Houston", state: "TX" }),
+    }));
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("GOOGLE_PLACES_NOT_CONFIGURED");
+    expect(discover).not.toHaveBeenCalled();
+  });
+
+  it("accepts a UK postcode and passes the GB market to the provider", async () => {
+    discover.mockResolvedValueOnce([]);
+    const response = await POST(new Request("http://localhost/api/google-places/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing", country: "GB", city: "London", state: "Greater London", zip: "SW1A 1AA" }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(discover).toHaveBeenCalledWith(expect.objectContaining({ country: "GB", zip: "SW1A 1AA" }));
   });
 });

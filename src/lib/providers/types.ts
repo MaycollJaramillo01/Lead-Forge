@@ -8,7 +8,7 @@ export interface NormalizedLead {
   city: string;
   state: string;
   zip: string;
-  country: "US";
+  country: "US" | "GB";
   phone: string;
   website: string;
   email: string;
@@ -26,6 +26,7 @@ export interface DiscoveryParams {
   center?: { lat: number; lon: number };
   radiusKm?: number;
   industry: string;
+  country?: "US" | "GB";
 }
 
 export interface DiscoveryProvider {

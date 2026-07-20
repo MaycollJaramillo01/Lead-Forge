@@ -10,6 +10,7 @@ export interface CheerioAudit {
   hasContactForm: boolean;
   cms: string | null; // Wix | Squarespace | Weebly | GoDaddy | WordPress | ...
   cheapBuilder: boolean;
+  publicPhone: string | null;
   robotsBlocked: boolean;
 }
 
@@ -23,6 +24,20 @@ export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, 
     $("form").length > 0 ||
     $('input[type="email"]').length > 0 ||
     /contact/i.test($('a[href*="contact"]').text());
+
+  const telHref = $('a[href^="tel:"]').first().attr("href");
+  const structuredPhone = $('[itemprop="telephone"]').first().attr("content")
+    ?? $('[itemprop="telephone"]').first().text();
+  const metaPhone = $('meta[property="business:contact_data:phone_number"]').attr("content");
+  const rawPhone = telHref?.slice(4).split("?")[0] ?? structuredPhone ?? metaPhone ?? "";
+  let publicPhone: string | null = null;
+  if (rawPhone.trim()) {
+    try {
+      publicPhone = decodeURIComponent(rawPhone).trim().slice(0, 64) || null;
+    } catch {
+      publicPhone = rawPhone.trim().slice(0, 64) || null;
+    }
+  }
 
   const generator = ($('meta[name="generator"]').attr("content") ?? "").trim();
   const lowerHtml = html.toLowerCase();
@@ -40,6 +55,7 @@ export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, 
     hasContactForm,
     cms,
     cheapBuilder: cms != null && CHEAP_BUILDERS.includes(cms),
+    publicPhone,
   };
 }
 
@@ -51,6 +67,7 @@ const EMPTY: CheerioAudit = {
   hasContactForm: false,
   cms: null,
   cheapBuilder: false,
+  publicPhone: null,
   robotsBlocked: false,
 };
 

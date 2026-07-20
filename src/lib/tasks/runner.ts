@@ -24,6 +24,7 @@ export interface PreparedLead {
   audit: AuditResult | null;
   score: OpportunityScoreResult;
   latinoSignal: string | null;
+  phoneSource: string | null;
 }
 
 export interface TaskResult {
@@ -46,6 +47,7 @@ export function prepareLead(
   raw: NormalizedLead,
   audit: AuditResult | null = null,
   latinoSignal: string | null = null,
+  phoneSource: string | null = null,
 ): PreparedLead {
   const normalizedName = normalizeName(raw.business_name);
   const normalizedPhone = normalizePhone(raw.phone);
@@ -78,7 +80,17 @@ export function prepareLead(
     audit,
     score,
     latinoSignal,
+    phoneSource: normalizedPhone ? (phoneSource ?? raw.source) : null,
   };
+}
+
+/** Enforces the permanent-search contract after source and website enrichment. */
+export function filterLeadsForPersistence(
+  leads: PreparedLead[],
+  requirePhone: boolean,
+): PreparedLead[] {
+  if (!requirePhone) return leads;
+  return leads.filter((lead) => Boolean(lead.normalizedName && lead.normalizedPhone));
 }
 
 /** Pure in-batch dedupe and sales-priority ordering. */
@@ -134,6 +146,7 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
 async function auditDiscoveredLeads(
   leads: NormalizedLead[],
   provider: ScrapeTaskPayload["provider"],
+  requirePhone: boolean,
 ): Promise<PreparedLead[]> {
   const preliminary = leads.map((raw) => {
     const signal = provider === "latino_construction"
@@ -143,7 +156,10 @@ async function auditDiscoveredLeads(
   });
   const ranked = dedupeAndRankLeads(preliminary);
   const auditLimit = Math.max(0, Math.min(50, Number(process.env.LEAD_AUDIT_LIMIT ?? "20")));
-  const websites = ranked.filter((lead) => lead.normalizedWebsite).slice(0, auditLimit);
+  const websites = ranked
+    .filter((lead) => lead.normalizedWebsite)
+    .sort((a, b) => Number(Boolean(a.normalizedPhone)) - Number(Boolean(b.normalizedPhone)))
+    .slice(0, auditLimit);
   const auditByKey = new Map<string, AuditResult>();
 
   for (let index = 0; index < websites.length; index += 4) {
@@ -152,9 +168,18 @@ async function auditDiscoveredLeads(
     audits.forEach((audit, offset) => auditByKey.set(batch[offset].dedupeKey, audit));
   }
 
-  return dedupeAndRankLeads(ranked.map((lead) =>
-    prepareLead(lead.raw, auditByKey.get(lead.dedupeKey) ?? null, lead.latinoSignal),
-  ));
+  const enriched = ranked.map((lead) => {
+    const audit = auditByKey.get(lead.dedupeKey) ?? null;
+    const websitePhone = !lead.normalizedPhone ? audit?.publicPhone : null;
+    const raw = websitePhone ? { ...lead.raw, phone: websitePhone } : lead.raw;
+    return prepareLead(
+      raw,
+      audit,
+      lead.latinoSignal,
+      websitePhone ? "official_website" : lead.phoneSource,
+    );
+  });
+  return filterLeadsForPersistence(dedupeAndRankLeads(enriched), requirePhone);
 }
 
 async function persistLead(taskId: string, lead: PreparedLead): Promise<string> {
@@ -209,8 +234,13 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
   const [saved] = savedRows as Array<Record<string, unknown>>;
   const leadId = String(saved.id);
   await sql`
-    INSERT INTO task_leads (task_id, lead_id)
-    VALUES (${taskId}, ${leadId})
+    INSERT INTO task_leads (
+      task_id, lead_id, business_name_snapshot, phone_snapshot,
+      phone_source_snapshot, source_snapshot, captured_at
+    ) VALUES (
+      ${taskId}, ${leadId}, ${lead.raw.business_name}, ${lead.normalizedPhone || null},
+      ${lead.phoneSource}, ${lead.raw.source}, ${new Date(lead.raw.captured_at)}
+    )
     ON CONFLICT DO NOTHING
   `;
   return leadId;
@@ -251,7 +281,11 @@ export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
       WHERE id = ${taskId}
     `;
     const discovered = await discover(input);
-    const ranked = await auditDiscoveredLeads(discovered, input.provider);
+    const ranked = await auditDiscoveredLeads(
+      discovered,
+      input.provider,
+      Boolean(input.requirePhone),
+    );
     for (const lead of ranked) await persistLead(taskId, lead);
 
     const countRows = await sql`

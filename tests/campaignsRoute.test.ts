@@ -16,7 +16,12 @@ describe("POST /api/campaigns", () => {
     const response = await POST(new Request("http://localhost/api/campaigns", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ industry: "roofing", city: "Dallas", state: "TX" }),
+      body: JSON.stringify({
+        industry: "roofing",
+        city: "Dallas",
+        state: "TX",
+        requirePhone: true,
+      }),
     }));
     const body = await response.json();
     expect(response.status).toBe(202);
@@ -30,6 +35,7 @@ describe("POST /api/campaigns", () => {
       industry: "roofing",
       city: "Dallas",
       state: "TX",
+      requirePhone: true,
     }));
   });
 

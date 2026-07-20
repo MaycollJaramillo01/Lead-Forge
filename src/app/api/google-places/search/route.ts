@@ -9,13 +9,63 @@ import {
 
 export const dynamic = "force-dynamic";
 
+type GooglePlacesErrorCode =
+  | "GOOGLE_PLACES_NOT_CONFIGURED"
+  | "GOOGLE_PLACES_KEY_RESTRICTED"
+  | "GOOGLE_PLACES_BILLING_REQUIRED"
+  | "GOOGLE_PLACES_BUDGET_REACHED"
+  | "GOOGLE_PLACES_PROVIDER_ERROR";
+
+function classifyProviderError(error: unknown): {
+  code: GooglePlacesErrorCode;
+  message: string;
+  status: number;
+} {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/safety limit/i.test(message)) {
+    return {
+      code: "GOOGLE_PLACES_BUDGET_REACHED",
+      message: "Google Places alcanzó el límite mensual configurado.",
+      status: 429,
+    };
+  }
+  if (/billing/i.test(message)) {
+    return {
+      code: "GOOGLE_PLACES_BILLING_REQUIRED",
+      message: "Google Places requiere facturación activa en Google Cloud.",
+      status: 503,
+    };
+  }
+  if (/referer|API_KEY_HTTP_REFERRER_BLOCKED|permission denied|forbidden|api key/i.test(message)) {
+    return {
+      code: "GOOGLE_PLACES_KEY_RESTRICTED",
+      message: "Google rechazó la clave de servidor o sus restricciones para Places API (New).",
+      status: 503,
+    };
+  }
+  return {
+    code: "GOOGLE_PLACES_PROVIDER_ERROR",
+    message: "Google Places no pudo completar la búsqueda.",
+    status: 502,
+  };
+}
+
 const SearchSchema = z.object({
   industry: z.string().min(1).max(80),
+  country: z.enum(["US", "GB"]).default("US"),
   city: z.string().trim().max(100).optional(),
-  state: z.string().trim().max(2).optional(),
-  zip: z.string().trim().regex(/^\d{5}(?:-\d{4})?$/).optional(),
-}).refine((data) => data.city || data.state || data.zip, {
-  message: "city, state, or zip is required",
+  state: z.string().trim().max(100).optional(),
+  zip: z.string().trim().max(10).optional(),
+}).superRefine((data, context) => {
+  if (!data.city && !data.state && !data.zip) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "city, state, or zip is required" });
+  }
+  if (data.country === "US" && data.zip && !/^\d{5}(?:-\d{4})?$/.test(data.zip)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid US ZIP code" });
+  }
+  if (data.country === "GB" && data.zip && !/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(data.zip)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid UK postcode" });
+  }
 });
 
 export async function POST(req: Request) {
@@ -25,7 +75,10 @@ export async function POST(req: Request) {
   }
   if (!googlePlacesEnabled()) {
     return NextResponse.json(
-      { error: "GOOGLE_PLACES_API_KEY is not configured" },
+      {
+        code: "GOOGLE_PLACES_NOT_CONFIGURED",
+        error: "Google Places no está configurado. Agrega una clave de servidor válida y vuelve a desplegar.",
+      },
       { status: 503 },
     );
   }
@@ -44,7 +97,7 @@ export async function POST(req: Request) {
   try {
     const results = await googlePlacesProvider.discover({
       ...parsed.data,
-      state: parsed.data.state?.toUpperCase(),
+      state: parsed.data.country === "US" ? parsed.data.state?.toUpperCase() : parsed.data.state,
     });
     return NextResponse.json(
       {
@@ -55,10 +108,10 @@ export async function POST(req: Request) {
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const classified = classifyProviderError(error);
     return NextResponse.json(
-      { error: message },
-      { status: message.includes("safety limit") ? 429 : 502 },
+      { code: classified.code, error: classified.message },
+      { status: classified.status },
     );
   }
 }

@@ -24,6 +24,12 @@ describe("analyzeHtml", () => {
     expect(r.hasContactForm).toBe(true);
     expect(r.hasHttps).toBe(false);
   });
+
+  it("extracts a public telephone link from the official website", () => {
+    const html = `<html><body><a href="tel:%2B1-214-555-0100">Call us</a></body></html>`;
+    const r = analyzeHtml(html, "https://example.com");
+    expect(r.publicPhone).toBe("+1-214-555-0100");
+  });
 });
 
 describe("parsePageSpeed", () => {

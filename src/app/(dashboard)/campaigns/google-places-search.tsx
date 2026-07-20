@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
   Check,
   ChevronRight,
+  Database,
   MapPin,
   Search,
   TrendingUp,
 } from "lucide-react";
 import { INDUSTRIES } from "@/lib/industry/map";
 import type { MarketRecommendation } from "@/lib/markets/recommendations";
+import { useTaskPolling } from "./task-polling";
 
 interface PlaceResult {
   source_id: string;
@@ -28,28 +31,52 @@ interface SearchError {
   message: string;
 }
 
-function friendlyError(value: unknown): SearchError {
+interface SavedSearch {
+  taskId: string;
+  status: "queued" | "running" | "completed" | "error";
+  leadsCount: number;
+}
+
+interface ApiPayload {
+  taskId?: unknown;
+  error?: unknown;
+  code?: string;
+  results?: PlaceResult[];
+}
+
+async function postJson(url: string, body: Record<string, unknown>) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => ({})) as ApiPayload;
+  return { response, data };
+}
+
+function friendlyError(value: unknown, code?: string): SearchError {
   const message = value instanceof Error ? value.message : String(value);
-  if (/referer|API_KEY_HTTP_REFERRER_BLOCKED/i.test(message)) {
+  if (code === "GOOGLE_PLACES_KEY_RESTRICTED" || /referer|API_KEY_HTTP_REFERRER_BLOCKED/i.test(message)) {
     return {
       title: "Google bloqueó la llave actual",
       message:
         "Configura una clave exclusiva de servidor, limitada a Places API (New) y restringida por IP cuando tu infraestructura tenga una IP de salida estable.",
     };
   }
-  if (/GOOGLE_PLACES_API_KEY/i.test(message)) {
+  if (code === "GOOGLE_PLACES_NOT_CONFIGURED" || /GOOGLE_PLACES_API_KEY|no está configurado/i.test(message)) {
     return {
       title: "Falta conectar Google Places",
       message: "Configura una clave de servidor para activar esta búsqueda.",
     };
   }
-  if (/billing/i.test(message)) {
+  if (code === "GOOGLE_PLACES_BILLING_REQUIRED" || /billing|facturación/i.test(message)) {
     return {
       title: "Google requiere facturación activa",
       message: "Activa la facturación del proyecto de Google Cloud y vuelve a intentar.",
     };
   }
-  if (/safety limit/i.test(message)) {
+  if (code === "GOOGLE_PLACES_BUDGET_REACHED" || /safety limit|límite mensual/i.test(message)) {
     return {
       title: "Límite mensual alcanzado",
       message: "LeadForge pausó Google Places para evitar cargos adicionales.",
@@ -63,8 +90,12 @@ export function GooglePlacesSearch({
 }: {
   markets: MarketRecommendation[];
 }) {
+  const startTaskPolling = useTaskPolling();
+  const activeTaskId = useRef<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<SearchError | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedSearch, setSavedSearch] = useState<SavedSearch | null>(null);
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [manualLocation, setManualLocation] = useState(false);
@@ -79,6 +110,9 @@ export function GooglePlacesSearch({
     event.preventDefault();
     setLoading(true);
     setError(null);
+    setSaveError(null);
+    setSavedSearch(null);
+    activeTaskId.current = null;
     setResults([]);
     setHasSearched(false);
 
@@ -94,19 +128,62 @@ export function GooglePlacesSearch({
       zip: manualLocation ? String(form.get("zip") ?? "").trim() : "",
     };
 
+    const requestBody = Object.fromEntries(
+      Object.entries(body).filter(([, value]) => value),
+    );
+
     try {
-      const response = await fetch("/api/google-places/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(Object.entries(body).filter(([, value]) => value))),
-        cache: "no-store",
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error ?? "No se pudo consultar Google Places");
-      setResults(data.results ?? []);
-      setHasSearched(true);
+      const [persistentResult, googleResult] = await Promise.allSettled([
+        postJson("/api/campaigns", {
+          ...requestBody,
+          provider: "overpass",
+          requirePhone: true,
+        }),
+        postJson("/api/google-places/search", requestBody),
+      ]);
+
+      if (persistentResult.status === "fulfilled") {
+        const { response, data } = persistentResult.value;
+        if (response.ok && data.taskId) {
+          const taskId = String(data.taskId);
+          activeTaskId.current = taskId;
+          setSavedSearch({ taskId, status: "queued", leadsCount: 0 });
+          startTaskPolling(taskId, (task) => {
+            if (activeTaskId.current !== taskId) return;
+            const leadsCount = Number(task.leads_count ?? 0);
+            setSavedSearch({ taskId, status: task.status, leadsCount });
+            if (task.status === "error") {
+              setSaveError(task.review_reason ?? "La búsqueda permanente falló después de reintentar.");
+            }
+          }, (cause) => {
+            if (activeTaskId.current !== taskId) return;
+            setSaveError(cause instanceof Error ? cause.message : String(cause));
+          });
+        } else {
+          setSaveError(String(data.error ?? "No se pudo iniciar la búsqueda permanente."));
+        }
+      } else {
+        setSaveError(
+          persistentResult.reason instanceof Error
+            ? persistentResult.reason.message
+            : String(persistentResult.reason),
+        );
+      }
+
+      if (googleResult.status === "fulfilled") {
+        const { response, data } = googleResult.value;
+        if (!response.ok) {
+          setError(friendlyError(data.error ?? "No se pudo consultar Google Places", data.code));
+        } else {
+          setResults(data.results ?? []);
+          setHasSearched(true);
+        }
+      } else {
+        setError(friendlyError(googleResult.reason));
+      }
     } catch (cause) {
       setError(friendlyError(cause));
+      setSaveError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoading(false);
     }
@@ -219,9 +296,53 @@ export function GooglePlacesSearch({
           <button type="button" onClick={() => setManualLocation((value) => !value)} className="inline-flex min-h-9 items-center gap-1 font-semibold text-foreground hover:text-primary">
             <MapPin className="h-3.5 w-3.5" /> {manualLocation ? "Usar recomendación" : "Buscar otra ciudad"}
           </button>
-          <span>Resultados temporales de Google Maps · no se guardan ni exportan</span>
+          <span>Google Maps se muestra en vivo; el lote permanente se guarda por separado</span>
         </div>
       </form>
+
+      {(savedSearch || saveError) && (
+        <div
+          role={saveError ? "alert" : "status"}
+          className={`mt-4 grid gap-3 rounded-[0.9rem] border p-4 sm:grid-cols-[auto_1fr] ${
+            saveError
+              ? "border-red-200 bg-red-50 text-red-950"
+              : "border-emerald-200 bg-emerald-50 text-emerald-950"
+          }`}
+        >
+          <Database className="mt-0.5 h-5 w-5" strokeWidth={1.8} />
+          <div>
+            <p className="text-sm font-semibold">
+              {saveError
+                ? "No se pudo completar el lote permanente"
+                : savedSearch?.status === "completed"
+                  ? savedSearch.leadsCount > 0
+                    ? `${savedSearch.leadsCount} leads guardados con nombre y teléfono`
+                    : "La búsqueda terminó sin teléfonos públicos verificables"
+                  : savedSearch?.status === "running"
+                    ? "Verificando teléfonos y priorizando oportunidades…"
+                    : "Búsqueda permanente en cola…"}
+            </p>
+            {saveError && <p className="mt-1 text-sm opacity-75">{saveError}</p>}
+            {savedSearch && (
+              <p className="mt-1 text-sm leading-6 opacity-75">
+                Nombre y teléfono quedan congelados en esta búsqueda. <Link
+                  href={`/leads?task=${encodeURIComponent(savedSearch.taskId)}`}
+                  className="font-semibold underline underline-offset-4"
+                >
+                  Abrir lote guardado
+                </Link>{" · "}<a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-4"
+                >
+                  © OpenStreetMap contributors
+                </a>
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="mt-4 grid gap-3 rounded-[0.9rem] border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:grid-cols-[auto_1fr]">

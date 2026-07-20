@@ -8,6 +8,7 @@ vi.mock("@/lib/usage/log", () => ({
 
 import {
   buildLatinoQueries,
+  buildUkQueries,
   googlePlacesProvider,
   parseGooglePlace,
 } from "@/lib/providers/googlePlaces";
@@ -35,6 +36,12 @@ describe("Google Places live search", () => {
     expect(queries[0]).toBe("techadores en Houston, TX");
     expect(queries[1]).toContain("Roofing latino");
     expect(queries[2]).toContain("hispanic owned");
+  });
+
+  it("builds English queries for a UK market", () => {
+    const queries = buildUkQueries({ industry: "roofing", city: "London", state: "Greater London", country: "GB" });
+    expect(queries[0]).toBe("Roofing in London, Greater London");
+    expect(queries).toHaveLength(3);
   });
 
   it("normalizes an operational place and omits closed places", () => {

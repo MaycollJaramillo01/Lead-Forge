@@ -59,10 +59,20 @@ interface GooglePlace {
 }
 
 export const googlePlacesEnabled = (): boolean =>
-  Boolean(process.env.GOOGLE_PLACES_API_KEY);
+  Boolean(process.env.GOOGLE_PLACES_API_KEY?.trim());
 
 function locationText(p: DiscoveryParams): string {
-  return [p.city, p.state, p.zip].filter(Boolean).join(", ") || "United States";
+  return [p.city, p.state, p.zip].filter(Boolean).join(", ") || (p.country === "GB" ? "United Kingdom" : "United States");
+}
+
+export function buildUkQueries(p: DiscoveryParams): string[] {
+  const location = locationText(p);
+  const industry = getIndustry(p.industry)?.name ?? p.industry.replaceAll("_", " ");
+  return [
+    `${industry} in ${location}`,
+    `${industry} near ${location}`,
+    `best local ${industry} ${location}`,
+  ];
 }
 
 /**
@@ -95,6 +105,7 @@ export function parseGooglePlace(
   place: GooglePlace,
   industry: string,
   matchedQuery: string,
+  country: "US" | "GB" = "US",
 ): NormalizedLead | null {
   const id = place.id?.trim();
   const name = place.displayName?.text?.trim();
@@ -119,7 +130,7 @@ export function parseGooglePlace(
     city,
     state: addressPart(place, "administrative_area_level_1", true),
     zip: addressPart(place, "postal_code"),
-    country: "US",
+    country,
     phone: place.nationalPhoneNumber ?? "",
     website: place.websiteUri ?? "",
     email: "",
@@ -138,7 +149,7 @@ async function searchText(
   query: string,
   p: DiscoveryParams,
 ): Promise<NormalizedLead[]> {
-  const key = process.env.GOOGLE_PLACES_API_KEY;
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
   if (!key) return [];
 
   const allowed = await withinMonthlyBudget(
@@ -151,8 +162,8 @@ async function searchText(
 
   const body = {
     textQuery: query,
-    languageCode: "es",
-    regionCode: "US",
+    languageCode: p.country === "GB" ? "en" : "es",
+    regionCode: p.country ?? "US",
     maxResultCount: 20,
   };
   const hash = requestHash(body);
@@ -182,7 +193,7 @@ async function searchText(
 
     const data = await response.json() as GoogleTextSearchResponse;
     return (data.places ?? [])
-      .map((place) => parseGooglePlace(place, p.industry, query))
+      .map((place) => parseGooglePlace(place, p.industry, query, p.country ?? "US"))
       .filter((lead): lead is NormalizedLead => lead !== null);
   } finally {
     await logUsage({
@@ -210,7 +221,8 @@ export const googlePlacesProvider: DiscoveryProvider = {
       : 3;
     const seen = new Map<string, NormalizedLead>();
 
-    for (const query of buildLatinoQueries(p).slice(0, queryLimit)) {
+    const queries = p.country === "GB" ? buildUkQueries(p) : buildLatinoQueries(p);
+    for (const query of queries.slice(0, queryLimit)) {
       const results = await searchText(query, p);
       for (const lead of results) {
         if (!seen.has(lead.source_id)) seen.set(lead.source_id, lead);

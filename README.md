@@ -65,6 +65,9 @@ Inngest retries failed background executions.
 - Geoapify can expand ZIP/bounded searches when `GEOAPIFY_API_KEY` is set.
 - Google Places is a transient, server-only explorer; results are not persisted
   or exported.
+- "Mejor oportunidad" also creates a separate persistent task and retains only
+  leads with a business name and public phone. Search-specific contact snapshots
+  remain stable even if the shared lead is enriched later.
 - Standard Yelp Places is disabled for commercial prospecting unless a written
   commercial agreement explicitly permits the intended use.
 
@@ -100,6 +103,8 @@ without a usable public contact path are capped below the sales-ready threshold.
 - Yelp API content is neither persisted nor exported; legacy Yelp rows and CSVs
   were removed.
 - Source and task associations are retained for traceability.
+- OpenStreetMap attribution is shown for persistent search results, and public
+  phones found on official websites are collected only during robots-aware audits.
 - Public contact data must be reviewed before outreach.
 
 See [docs/data-retention.md](docs/data-retention.md) for the source policy.

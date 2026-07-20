@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dedupeAndRankLeads, prepareLead } from "@/lib/tasks/runner";
+import {
+  dedupeAndRankLeads,
+  filterLeadsForPersistence,
+  prepareLead,
+} from "@/lib/tasks/runner";
 import type { AuditResult } from "@/lib/audit";
 import type { NormalizedLead } from "@/lib/providers/types";
 
@@ -40,6 +44,7 @@ function audit(overrides: Partial<AuditResult> = {}): AuditResult {
     inpMs: 100,
     inCrux: true,
     techStack: { hasContactForm: true },
+    publicPhone: null,
     auditSource: "test",
     ...overrides,
   };
@@ -83,5 +88,12 @@ describe("task runner lead preparation", () => {
     }));
     const ranked = dedupeAndRankLeads([uncontactable, contactable]);
     expect(ranked[0].raw.business_name).toBe("Acme Roofing LLC");
+  });
+
+  it("keeps only named leads with valid phones for a phone-required search", () => {
+    const contactable = prepareLead(lead());
+    const noPhone = prepareLead(lead({ source_id: "node/2", phone: "" }));
+    expect(filterLeadsForPersistence([noPhone, contactable], true)).toEqual([contactable]);
+    expect(filterLeadsForPersistence([noPhone, contactable], false)).toHaveLength(2);
   });
 });

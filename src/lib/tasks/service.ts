@@ -12,13 +12,28 @@ export interface ScrapeTaskPayload {
   radiusKm?: number;
   centerLat?: number;
   centerLon?: number;
+  requirePhone?: boolean;
 }
 
 export function taskLocation(input: ScrapeTaskPayload): string {
   return [input.city, input.state, input.zip].filter(Boolean).join(", ") || "US";
 }
 
+function assertBackgroundQueueConfigured(): void {
+  const isDeployed = process.env.VERCEL === "1" || process.env.NODE_ENV === "production";
+  if (!isDeployed) return;
+
+  const eventKey = process.env.INNGEST_EVENT_KEY?.trim();
+  const signingKey = process.env.INNGEST_SIGNING_KEY?.trim();
+  if (!eventKey || !signingKey) {
+    throw new Error(
+      "La cola de búsquedas no está configurada. Agrega INNGEST_EVENT_KEY e INNGEST_SIGNING_KEY con valores válidos y vuelve a desplegar.",
+    );
+  }
+}
+
 export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<string> {
+  assertBackgroundQueueConfigured();
   const sql = getSql();
   const location = taskLocation(input);
   const keyword = input.provider === "latino_construction"

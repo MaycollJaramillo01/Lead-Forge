@@ -24,7 +24,15 @@ export default function TermsPage() {
         </a>{" "}
         y a los términos generales de Google.
       </p>
-      <p className="text-xs text-muted-foreground">Última actualización: 12 de julio de 2026.</p>
+      <h2 className="text-lg font-medium">Lotes persistentes</h2>
+      <p>
+        La búsqueda de mejor oportunidad también inicia un proceso separado con fuentes
+        persistentes. Solo conserva negocios con nombre y teléfono público, mantiene una
+        copia histórica de esos campos y muestra la atribución de OpenStreetMap. Los
+        teléfonos encontrados en sitios oficiales se limitan a páginas cuyo archivo
+        robots.txt permite la revisión.
+      </p>
+      <p className="text-xs text-muted-foreground">Última actualización: 18 de julio de 2026.</p>
       </div>
     </main>
   );
