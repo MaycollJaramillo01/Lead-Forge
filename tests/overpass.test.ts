@@ -20,6 +20,12 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["craft"="hvac"](around:10000,32.78,-96.8);');
   });
 
+  it("scopes a UK city to its administrative region", () => {
+    const ql = buildOverpassQL("roofing", { industry: "roofing", city: "London", state: "Greater London", country: "GB" });
+    expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.st;');
+    expect(ql).toContain('area["name"="London"]["boundary"="administrative"](area.st)->.searchArea;');
+  });
+
   it("builds a bbox query", () => {
     const ql = buildOverpassQL("dental", {
       industry: "dental",
@@ -74,5 +80,10 @@ describe("parseOverpassResponse", () => {
       industry: "roofing",
     });
     expect(leads[1].latitude).toBe("32.79"); // from way center
+  });
+
+  it("marks parsed UK leads with GB", () => {
+    const [lead] = parseOverpassResponse({ elements: [{ type: "node", id: 9, tags: { name: "London Roofing", phone: "020 7946 0958" } }] }, "roofing", "GB");
+    expect(lead.country).toBe("GB");
   });
 });

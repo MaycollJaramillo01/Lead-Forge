@@ -53,9 +53,12 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
   }
   if (p.city) {
     // Disambiguate by state via admin boundaries when provided.
-    const stateCode = p.state?.trim().toUpperCase();
+    const stateCode = p.state?.trim();
+    const country = p.country ?? "US";
     const stateFilter = stateCode
-      ? `area["ISO3166-2"="US-${stateCode}"]["admin_level"="4"]->.st;\n`
+      ? country === "US"
+        ? `area["ISO3166-2"="US-${stateCode.toUpperCase()}"]["admin_level"="4"]->.st;\n`
+        : `area["name"="${stateCode}"]["boundary"="administrative"]->.st;\n`
       : "";
     const cityArea = stateCode
       ? `area["name"="${p.city}"]["boundary"="administrative"](area.st)->.searchArea;`
@@ -92,6 +95,7 @@ export function buildOverpassQL(
 export function parseOverpassResponse(
   json: OverpassResponse,
   industrySlug: string,
+  country: "US" | "GB" = "US",
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
   const now = new Date().toISOString();
@@ -114,7 +118,7 @@ export function parseOverpassResponse(
       city: tags["addr:city"] ?? "",
       state: tags["addr:state"] ?? "",
       zip: tags["addr:postcode"] ?? "",
-      country: "US",
+      country,
       phone: tags.phone ?? tags["contact:phone"] ?? "",
       website: tags.website ?? tags["contact:website"] ?? "",
       email: tags.email ?? tags["contact:email"] ?? "",
@@ -174,6 +178,6 @@ export const overpassProvider: DiscoveryProvider = {
       httpStatus: 200,
       requestHash: requestHash({ ql }),
     });
-    return parseOverpassResponse(json, p.industry);
+    return parseOverpassResponse(json, p.industry, p.country ?? "US");
   },
 };

@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Building2, MapPin, ScanSearch } from "lucide-react";
+import { ArrowRight, CalendarDays, MapPin, ScanSearch } from "lucide-react";
 import { LATINO_CONSTRUCTION_MARKETS } from "@/lib/markets/latinoConstruction";
+import { getDailyNiche } from "@/lib/markets/dailyNiche";
 import { useTaskPolling } from "./task-polling";
+import type { SearchCountry } from "./campaign-workspace";
 
-export function LatinoConstructionSearch() {
+export function DailyNicheSearch({ country }: { country: SearchCountry }) {
   const startTaskPolling = useTaskPolling();
   const [marketIndex, setMarketIndex] = useState("0");
   const [loading, setLoading] = useState(false);
@@ -16,7 +18,9 @@ export function LatinoConstructionSearch() {
     status: "queued" | "running" | "completed";
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const market = LATINO_CONSTRUCTION_MARKETS[Number(marketIndex)];
+  const daily = getDailyNiche(country);
+  const markets = country === "GB" ? daily.markets : LATINO_CONSTRUCTION_MARKETS;
+  const market = markets[Number(marketIndex)] ?? markets[0];
   const busy = loading || result?.status === "queued" || result?.status === "running";
 
   async function runSearch() {
@@ -28,10 +32,13 @@ export function LatinoConstructionSearch() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          industry: "contractors",
+          industry: daily.industry.slug,
+          country,
           city: market.city,
           state: market.state,
-          provider: "latino_construction",
+          provider: "overpass",
+          requirePhone: true,
+          dailyNicheKey: daily.key,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -60,20 +67,19 @@ export function LatinoConstructionSearch() {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)]">
       <div>
         <div className="flex items-center gap-2 text-xs font-semibold tracking-[0.1em] text-primary">
-          <ScanSearch className="h-4 w-4" strokeWidth={1.8} /> FLUJO PRIORITARIO
+          <ScanSearch className="h-4 w-4" strokeWidth={1.8} /> NICHO DEL DÍA · {daily.key}
         </div>
         <h2 className="mt-4 max-w-2xl font-display text-3xl font-semibold leading-[1.05] tracking-[-0.045em] sm:text-4xl">
-          Contratistas para mercados de audiencia latina.
+          Hoy buscamos {daily.industry.name} en {country === "GB" ? "Reino Unido" : "USA"}.
         </h2>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
-          Explora negocios de construcción en mercados de alta presencia latina y destaca señales
-          públicas en español o de autoidentificación. No infiere la identidad del propietario.
+          El nicho cambia automáticamente cada día a las 08:00 UTC. LeadForge ejecuta una búsqueda diaria por país y puedes relanzarla ahora en cualquiera de los mercados disponibles.
         </p>
 
         <div className="mt-7 grid gap-3 sm:grid-cols-3">
           {[
-            ["01", "Mercado", "Ciudades ACS prioritarias"],
-            ["02", "Señal", "Idioma o audiencia declarada públicamente"],
+            ["01", "Nicho", daily.industry.name],
+            ["02", "Frecuencia", "Actualización automática diaria"],
             ["03", "Oportunidad", "Contacto y presencia digital revisables"],
           ].map(([step, label, copy]) => (
             <div key={step} className="border-l border-border pl-4">
@@ -88,17 +94,17 @@ export function LatinoConstructionSearch() {
       <div className="rounded-[1.3rem] bg-[#17231c] p-5 text-white shadow-[0_28px_70px_-45px_rgba(23,35,28,0.85)] sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">EJECUTAR AHORA</p>
-            <p className="mt-1 text-sm text-white/[0.55]">Una ciudad por tarea</p>
+            <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">NICHO ACTIVO · {daily.industry.name.toUpperCase()}</p>
+            <p className="mt-1 text-sm text-white/[0.55]">Próxima rotación: {daily.nextUpdateAt.toISOString().slice(0, 16).replace("T", " ")} UTC</p>
           </div>
-          <Building2 className="h-5 w-5 text-white/[0.45]" strokeWidth={1.6} />
+          <CalendarDays className="h-5 w-5 text-white/[0.45]" strokeWidth={1.6} />
         </div>
 
         <label htmlFor="priority-market" className="mt-6 block text-xs font-medium text-white/60">Mercado prioritario</label>
         <div className="relative mt-2">
           <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/[0.35]" />
           <select id="priority-market" value={marketIndex} onChange={(event) => setMarketIndex(event.target.value)} className="h-12 w-full appearance-none rounded-[0.8rem] border border-white/10 bg-white/[0.07] pl-10 pr-4 text-sm text-white focus:border-[#b8d49d] focus:outline-none">
-            {LATINO_CONSTRUCTION_MARKETS.map((item, index) => (
+            {markets.map((item, index) => (
               <option key={`${item.city}-${item.state}`} value={index} className="text-foreground">
                 {item.city}, {item.state} · {item.region}
               </option>
@@ -107,7 +113,7 @@ export function LatinoConstructionSearch() {
         </div>
 
         <button onClick={runSearch} disabled={busy} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.8rem] bg-[#dce9c9] px-4 text-sm font-semibold text-[#17231c] hover:-translate-y-0.5 hover:bg-white active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-55">
-          {busy ? "Procesando contratistas…" : "Iniciar búsqueda"}
+          {busy ? `Procesando ${daily.industry.name}…` : "Ejecutar nicho de hoy"}
           {!busy && <ArrowRight className="h-4 w-4" strokeWidth={1.8} />}
         </button>
 

@@ -47,4 +47,14 @@ describe("POST /api/campaigns", () => {
     }));
     expect(response.status).toBe(400);
   });
+
+  it("accepts UK locations and preserves the region name", async () => {
+    const response = await POST(new Request("http://localhost/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing", country: "GB", city: "London", state: "Greater London" }),
+    }));
+    expect(response.status).toBe(202);
+    expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({ country: "GB", city: "London", state: "Greater London" }));
+  });
 });

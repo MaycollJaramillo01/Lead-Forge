@@ -17,10 +17,10 @@ export function slug(raw: string): string {
   return normalizeName(raw).replace(/\s+/g, "-");
 }
 
-/** Phone → E.164 (US default). Returns "" if unparseable. */
-export function normalizePhone(raw: string | null | undefined): string {
+/** Phone → E.164. Returns "" if unparseable. */
+export function normalizePhone(raw: string | null | undefined, country: "US" | "GB" = "US"): string {
   if (!raw) return "";
-  const parsed = parsePhoneNumberFromString(raw, "US");
+  const parsed = parsePhoneNumberFromString(raw, country);
   return parsed?.isValid() ? parsed.number : "";
 }
 
@@ -30,8 +30,10 @@ export function last7(phone: string | null | undefined): string {
   return digits.slice(-7);
 }
 
-export function normalizeZip(raw: string | null | undefined): string {
-  return (raw ?? "").replace(/\D/g, "").slice(0, 5);
+export function normalizeZip(raw: string | null | undefined, country: "US" | "GB" = "US"): string {
+  return country === "GB"
+    ? (raw ?? "").replace(/\s+/g, "").toUpperCase().slice(0, 8)
+    : (raw ?? "").replace(/\D/g, "").slice(0, 5);
 }
 
 /** dedupeKey = slug(name) | zip | last7(phone). Stable across sources. */
@@ -39,8 +41,9 @@ export function buildDedupeKey(
   name: string,
   zip: string | null | undefined,
   phone: string | null | undefined,
+  country: "US" | "GB" = "US",
 ): string {
-  return [slug(name), normalizeZip(zip), last7(normalizePhone(phone))].join("|");
+  return [slug(name), normalizeZip(zip, country), last7(normalizePhone(phone, country))].join("|");
 }
 
 /** Normalize a website URL; "" if absent/garbage. Lowercases host, adds https. */

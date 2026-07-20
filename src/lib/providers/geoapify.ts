@@ -29,11 +29,12 @@ function key(): string {
 /** ZIP → bounding box [minLat, minLon, maxLat, maxLon] via Geoapify geocoder. */
 export async function geocodeZip(
   zip: string,
+  country: "US" | "GB" = "US",
 ): Promise<[number, number, number, number] | null> {
   const url = `${BASE}/v1/geocode/search`;
   try {
     const res = await axios.get(url, {
-      params: { postcode: zip, country: "us", format: "json", apiKey: key() },
+      params: { postcode: zip, country: country.toLowerCase(), format: "json", apiKey: key() },
       timeout: 20_000,
     });
     await logUsage({ provider: "geoapify", endpoint: "geocode", httpStatus: res.status });
@@ -63,6 +64,7 @@ interface GeoapifyFeature {
 export function parseGeoapify(
   features: GeoapifyFeature[],
   industrySlug: string,
+  country: "US" | "GB" = "US",
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
   const now = new Date().toISOString();
@@ -81,7 +83,7 @@ export function parseGeoapify(
       city: String(p.city ?? ""),
       state: String(p.state_code ?? p.state ?? ""),
       zip: String(p.postcode ?? ""),
-      country: "US",
+      country,
       phone: String(p.phone ?? ""),
       website: String(p.website ?? ""),
       email: "",
@@ -113,7 +115,7 @@ export const geoapifyProvider: DiscoveryProvider = {
         timeout: 30_000,
       });
       await logUsage({ provider: "geoapify", endpoint: "places", httpStatus: res.status });
-      return parseGeoapify(res.data?.features ?? [], p.industry);
+      return parseGeoapify(res.data?.features ?? [], p.industry, p.country ?? "US");
     } catch (err) {
       const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
       await logUsage({ provider: "geoapify", endpoint: "places", httpStatus: status });

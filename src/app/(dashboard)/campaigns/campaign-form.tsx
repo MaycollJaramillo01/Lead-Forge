@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { INDUSTRIES } from "@/lib/industry/map";
 import { useTaskPolling } from "./task-polling";
+import type { SearchCountry } from "./campaign-workspace";
 
-export function CampaignForm() {
+export function CampaignForm({ country }: { country: SearchCountry }) {
   const router = useRouter();
   const startTaskPolling = useTaskPolling();
   const [submitting, setSubmitting] = useState(false);
@@ -24,6 +25,7 @@ export function CampaignForm() {
     const fd = new FormData(e.currentTarget);
     const body: Record<string, unknown> = {
       industry: fd.get("industry"),
+      country,
     };
     for (const k of ["state", "city", "zip", "county"]) {
       const v = (fd.get(k) as string)?.trim();
@@ -68,16 +70,16 @@ export function CampaignForm() {
       <div className="mb-7 max-w-2xl">
         <p className="text-xs font-semibold tracking-[0.1em] text-primary">BÚSQUEDA GENERAL</p>
         <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Explora cualquier nicho por ubicación.</h2>
-        <p className="mt-3 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, estado o ZIP.</p>
+        <p className="mt-3 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, {country === "GB" ? "región o código postal" : "estado o ZIP"}.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <label className="sm:col-span-2 lg:col-span-1"><span className="mb-2 block text-xs font-semibold text-muted-foreground">Industria</span><select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none">
             {INDUSTRIES.map((i) => <option key={i.slug} value={i.slug}>{i.name}</option>)}
         </select></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder="Dallas" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input name="state" placeholder="TX" maxLength={2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">ZIP</span><input name="zip" placeholder="75201" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder={country === "GB" ? "London" : "Dallas"} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Región" : "Estado"}</span><input name="state" placeholder={country === "GB" ? "Greater London" : "TX"} maxLength={country === "GB" ? 100 : 2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Código postal" : "ZIP"}</span><input name="zip" placeholder={country === "GB" ? "SW1A 1AA" : "75201"} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
         <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Radio</span><input name="radiusKm" placeholder="10 km" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
       </div>
 

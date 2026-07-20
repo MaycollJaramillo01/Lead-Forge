@@ -50,9 +50,9 @@ export function prepareLead(
   phoneSource: string | null = null,
 ): PreparedLead {
   const normalizedName = normalizeName(raw.business_name);
-  const normalizedPhone = normalizePhone(raw.phone);
+  const normalizedPhone = normalizePhone(raw.phone, raw.country);
   const normalizedWebsite = normalizeWebsite(raw.website);
-  const normalizedZip = normalizeZip(raw.zip);
+  const normalizedZip = normalizeZip(raw.zip, raw.country);
   const signals = auditSignals(audit);
   const score = computeOpportunityScore({
     industry: raw.industry,
@@ -76,7 +76,7 @@ export function prepareLead(
     normalizedPhone,
     normalizedWebsite,
     normalizedZip,
-    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone),
+    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone, raw.country),
     audit,
     score,
     latinoSignal,
@@ -113,6 +113,7 @@ export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
 async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   const params: DiscoveryParams = {
     industry: input.industry,
+    country: input.country ?? "US",
     city: input.city,
     state: input.state,
     zip: input.zip,
@@ -123,7 +124,7 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   };
 
   if (input.zip && !input.city && !params.center) {
-    const bbox = await geocodeZip(input.zip);
+    const bbox = await geocodeZip(input.zip, input.country ?? "US");
     if (!bbox) throw new Error(`No se pudo delimitar el ZIP ${input.zip}`);
     params.bbox = bbox;
   }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTaskPolling } from "./task-polling";
+import type { SearchCountry } from "./campaign-workspace";
 
 const NICHES = [
   { slug: "cleaning", label: "Cleaning" },
@@ -17,7 +18,7 @@ type NicheStatus = {
   error?: string;
 };
 
-export function NicheForm() {
+export function NicheForm({ country }: { country: SearchCountry }) {
   const startTaskPolling = useTaskPolling();
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
@@ -35,7 +36,7 @@ export function NicheForm() {
       const res = await fetch("/api/campaigns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ industry: slug, city, state, provider: "overpass" }),
+        body: JSON.stringify({ industry: slug, city, state, country, provider: "overpass" }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -82,15 +83,15 @@ export function NicheForm() {
         <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input
           value={city}
           onChange={(e) => setCity(e.target.value)}
-          placeholder="Dallas"
+          placeholder={country === "GB" ? "London" : "Dallas"}
           className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none"
         /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Estado</span><input
+        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Región" : "Estado"}</span><input
           value={state}
-          onChange={(e) => setState(e.target.value.toUpperCase())}
-          placeholder="TX"
-          maxLength={2}
-          className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none"
+          onChange={(e) => setState(country === "US" ? e.target.value.toUpperCase() : e.target.value)}
+          placeholder={country === "GB" ? "Greater London" : "TX"}
+          maxLength={country === "GB" ? 100 : 2}
+          className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none"
         /></label>
       </div>
 

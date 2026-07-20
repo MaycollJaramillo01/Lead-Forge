@@ -7,9 +7,10 @@ export const createCampaignSchema = z
   .object({
     name: z.string().min(1).optional(),
     industry: z.enum(industrySlugs),
-    state: z.string().length(2).optional(),
+    country: z.enum(["US", "GB"]).default("US"),
+    state: z.string().min(1).max(100).optional(),
     city: z.string().min(1).optional(),
-    zip: z.string().regex(/^\d{5}$/).optional(),
+    zip: z.string().max(10).optional(),
     county: z.string().optional(),
     radiusKm: z.number().int().positive().max(200).optional(),
     centerLat: z.number().min(-90).max(90).optional(),
@@ -17,13 +18,12 @@ export const createCampaignSchema = z
     requirePhone: z.boolean().default(false),
     provider: z.enum(["overpass", "latino_construction"]).default("overpass"),
   })
-  .refine(
-    (d) =>
-      d.city ||
-      d.zip ||
-      (d.centerLat != null && d.centerLon != null && d.radiusKm != null),
-    { message: "Provide a city, a zip, or center+radiusKm to bound the search." },
-  );
+  .superRefine((d, context) => {
+    if (d.country === "US" && d.state && d.state.length !== 2) context.addIssue({ code: z.ZodIssueCode.custom, path: ["state"], message: "invalid US state" });
+    if (d.country === "US" && d.zip && !/^\d{5}$/.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid US ZIP" });
+    if (d.country === "GB" && d.zip && !/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid UK postcode" });
+    if (!(d.city || d.zip || (d.centerLat != null && d.centerLon != null && d.radiusKm != null))) context.addIssue({ code: z.ZodIssueCode.custom, message: "Provide a city, a zip, or center+radiusKm to bound the search." });
+  });
 
 export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
 

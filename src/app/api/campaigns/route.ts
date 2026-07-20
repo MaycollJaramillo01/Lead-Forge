@@ -29,8 +29,9 @@ export async function POST(req: Request) {
     const taskId = await enqueueScrapeTask({
       provider: data.provider,
       industry: data.industry,
+      country: data.country,
       city: data.city,
-      state: data.state?.toUpperCase(),
+      state: data.country === "US" ? data.state?.toUpperCase() : data.state,
       zip: data.zip,
       radiusKm: data.radiusKm,
       centerLat: data.centerLat,

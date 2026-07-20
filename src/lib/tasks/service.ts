@@ -6,6 +6,7 @@ export type ScrapeProvider = "overpass" | "latino_construction";
 export interface ScrapeTaskPayload {
   provider: ScrapeProvider;
   industry: string;
+  country?: "US" | "GB";
   city?: string;
   state?: string;
   zip?: string;
@@ -13,10 +14,11 @@ export interface ScrapeTaskPayload {
   centerLat?: number;
   centerLon?: number;
   requirePhone?: boolean;
+  dailyNicheKey?: string;
 }
 
 export function taskLocation(input: ScrapeTaskPayload): string {
-  return [input.city, input.state, input.zip].filter(Boolean).join(", ") || "US";
+  return [input.city, input.state, input.zip].filter(Boolean).join(", ") || (input.country ?? "US");
 }
 
 function assertBackgroundQueueConfigured(): void {
@@ -36,7 +38,9 @@ export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<strin
   assertBackgroundQueueConfigured();
   const sql = getSql();
   const location = taskLocation(input);
-  const keyword = input.provider === "latino_construction"
+  const keyword = input.dailyNicheKey
+    ? `${input.industry} · nicho diario · ${input.country ?? "US"}`
+    : input.provider === "latino_construction"
     ? "construction · mercado latino prioritario"
     : input.industry;
   const rows = await sql`
