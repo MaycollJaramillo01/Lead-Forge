@@ -37,6 +37,7 @@ export async function POST(req: Request) {
       centerLat: data.centerLat,
       centerLon: data.centerLon,
       requirePhone: data.requirePhone,
+      dailyNicheKey: data.dailyNicheKey,
     });
     return NextResponse.json(
       { taskId, status: "queued", leadsCount: 0 },

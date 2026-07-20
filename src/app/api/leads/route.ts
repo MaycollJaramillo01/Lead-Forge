@@ -27,11 +27,29 @@ export async function GET(req: Request) {
   if (query.state) { conditions.push(`l.region = $${index++}`); values.push(query.state); }
   if (query.zip) { conditions.push(`l.postal_code = $${index++}`); values.push(query.zip); }
   if (query.industry) { conditions.push(`l.keyword = $${index++}`); values.push(query.industry); }
+  if (query.category) { conditions.push(`l.category ILIKE $${index++}`); values.push(`%${query.category}%`); }
+  if (query.location) {
+    conditions.push(`CONCAT_WS(' ', l.city, l.region, l.postal_code, l.location) ILIKE $${index++}`);
+    values.push(`%${query.location}%`);
+  }
   if (query.source) { conditions.push(`l.source = $${index++}`); values.push(query.source); }
-  if (query.priority) { conditions.push(`l.opportunity_band = $${index++}`); values.push(query.priority); }
+  if (query.priority?.length) {
+    const enrichmentPriorities = query.priority.filter((value) => ["critical", "high", "medium", "low"].includes(value));
+    const legacyPriorities = query.priority.filter((value) => ["hot", "warm", "cold"].includes(value));
+    const priorityParts: string[] = [];
+    if (enrichmentPriorities.length) { priorityParts.push(`l.priority = ANY($${index++}::text[])`); values.push(enrichmentPriorities); }
+    if (legacyPriorities.length) { priorityParts.push(`l.opportunity_band = ANY($${index++}::text[])`); values.push(legacyPriorities); }
+    conditions.push(`(${priorityParts.join(" OR ")})`);
+  }
   if (query.minScore != null) { conditions.push(`l.opportunity_score >= $${index++}`); values.push(query.minScore); }
+  if (query.minPainScore != null) { conditions.push(`l.pain_score >= $${index++}`); values.push(query.minPainScore); }
+  if (query.maxPainScore != null) { conditions.push(`l.pain_score <= $${index++}`); values.push(query.maxPainScore); }
+  if (query.hasWebsite != null) conditions.push(query.hasWebsite ? `NULLIF(l.website, '') IS NOT NULL` : `NULLIF(l.website, '') IS NULL`);
+  if (query.hasSsl != null) { conditions.push(`l.has_ssl = $${index++}`); values.push(query.hasSsl); }
+  if (query.maxPageSpeed != null) { conditions.push(`l.page_speed_score <= $${index++}`); values.push(query.maxPageSpeed); }
+  if (query.enrichmentStatus) { conditions.push(`l.enrichment_status = $${index++}`); values.push(query.enrichmentStatus); }
   if (query.service) {
-    conditions.push(`l.score_breakdown->>'recommended_service' = $${index++}`);
+    conditions.push(`(l.recommended_service = $${index} OR l.score_breakdown->>'recommended_service' = $${index++})`);
     values.push(query.service);
   }
   if (query.task) {
@@ -43,22 +61,51 @@ export async function GET(req: Request) {
     sourceSelect = "COALESCE(selected_tl.source_snapshot, l.source)";
     createdAtSelect = "selected_tl.captured_at";
   }
-  values.push(query.take, query.skip);
+  const pageSize = query.pageSize ?? query.take;
+  const offset = query.page ? (query.page - 1) * pageSize : query.skip;
+  const filterValues = [...values];
+  const sortColumn = {
+    pain_score: "l.pain_score",
+    rating: "l.rating",
+    reviews_count: "l.reviews_count",
+    created_at: "l.created_at",
+  }[query.sort];
+  const sortDirection = query.direction === "asc" ? "ASC" : "DESC";
+  values.push(pageSize, offset);
   const sql = getSql();
-  const rows = await sql(`
+  const [rows, countRows] = await Promise.all([
+    sql(`
     SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
            l.website, ${phoneSelect} AS phone, l.email, ${sourceSelect} AS source, l.is_active,
            l.opportunity_score, l.website_fit_score, l.ads_fit_score,
            l.contactability_score, l.opportunity_band,
-           l.score_breakdown->>'recommended_service' AS recommended_service,
+           l.rating, l.reviews_count, l.owner_email, l.owner_name, l.owner_position,
+           l.page_speed_score, l.page_speed_issues, l.has_ssl, l.tech_stack, l.has_cms,
+           l.social_profiles, l.pain_score, l.pain_signals, l.recommended_service,
+           l.priority, l.enriched_at, l.enrichment_status,
            ${createdAtSelect} AS created_at
     FROM leads l ${taskJoin}
     WHERE ${conditions.join(" AND ")}
-    ORDER BY l.opportunity_score DESC, l.contactability_score DESC, l.created_at DESC
+    ORDER BY ${sortColumn} ${sortDirection} NULLS LAST, l.id DESC
     LIMIT $${index++} OFFSET $${index}
-  `, values) as Array<Record<string, unknown>>;
+  `, values),
+    sql(`
+      SELECT COUNT(*)::int AS total
+      FROM leads l ${taskJoin}
+      WHERE ${conditions.join(" AND ")}
+    `, filterValues),
+  ]);
+  const typedRows = rows as Array<Record<string, unknown>>;
+  const total = Number((countRows as Array<Record<string, unknown>>)[0]?.total ?? 0);
   return NextResponse.json(
-    { count: rows.length, leads: rows },
+    {
+      count: typedRows.length,
+      total,
+      page: Math.floor(offset / pageSize) + 1,
+      pageSize,
+      totalPages: Math.ceil(total / pageSize),
+      leads: typedRows,
+    },
     { headers: { "Cache-Control": "no-store, max-age=0" } },
   );
 }

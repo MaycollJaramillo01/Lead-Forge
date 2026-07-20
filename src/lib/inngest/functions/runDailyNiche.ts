@@ -28,7 +28,7 @@ async function enqueueCountryNiche(country: DailyNicheCountry, at: Date) {
 
 export const runDailyNiche = inngest.createFunction(
   { id: "run-daily-niche", name: "Run daily niche searches", retries: 2 },
-  { cron: "0 8 * * *" },
+  { cron: "0 0 * * *" },
   async ({ step }) => {
     const at = new Date();
     const us = await step.run("queue-us-daily-niche", () => enqueueCountryNiche("US", at));

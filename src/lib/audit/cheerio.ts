@@ -1,6 +1,13 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { isFetchAllowed } from "@/lib/compliance/robots";
+import { assertPublicHttpUrl } from "@/lib/security/public-url";
+
+export interface SocialProfiles {
+  facebook?: string;
+  instagram?: string;
+  linkedin?: string;
+}
 
 export interface CheerioAudit {
   reachable: boolean;
@@ -11,6 +18,8 @@ export interface CheerioAudit {
   cms: string | null; // Wix | Squarespace | Weebly | GoDaddy | WordPress | ...
   cheapBuilder: boolean;
   publicPhone: string | null;
+  technologies: string[];
+  socialProfiles: SocialProfiles;
   robotsBlocked: boolean;
 }
 
@@ -49,6 +58,31 @@ export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, 
   else if (/wp-content|wordpress/.test(lowerHtml) || /wordpress/i.test(generator)) cms = "WordPress";
   else if (/shopify/.test(lowerHtml)) cms = "Shopify";
 
+  const technologies = new Set<string>();
+  if (cms) technologies.add(cms);
+  if (/_next\/static|__next_data__/.test(lowerHtml)) technologies.add("Next.js");
+  if (/react(?:\.production\.min)?\.js|data-reactroot/.test(lowerHtml)) technologies.add("React");
+  if (/vue(?:\.runtime)?(?:\.global)?(?:\.prod)?\.js|data-v-/.test(lowerHtml)) technologies.add("Vue.js");
+  if (/angular(?:\.min)?\.js|ng-version=/.test(lowerHtml)) technologies.add("Angular");
+  if (/bootstrap(?:\.min)?\.(?:css|js)/.test(lowerHtml)) technologies.add("Bootstrap");
+  if (/jquery(?:\.min)?\.js/.test(lowerHtml)) technologies.add("jQuery");
+
+  const socialProfiles: SocialProfiles = {};
+  $("a[href]").each((_, element) => {
+    const href = $(element).attr("href");
+    if (!href) return;
+    try {
+      const candidate = new URL(href, finalUrl);
+      const host = candidate.hostname.replace(/^www\./, "").toLowerCase();
+      const value = candidate.toString();
+      if (!socialProfiles.facebook && /(^|\.)facebook\.com$/.test(host) && !candidate.pathname.startsWith("/sharer")) socialProfiles.facebook = value;
+      if (!socialProfiles.instagram && /(^|\.)instagram\.com$/.test(host)) socialProfiles.instagram = value;
+      if (!socialProfiles.linkedin && /(^|\.)linkedin\.com$/.test(host) && candidate.pathname.startsWith("/company")) socialProfiles.linkedin = value;
+    } catch {
+      // Ignore malformed links in third-party HTML.
+    }
+  });
+
   return {
     hasHttps: finalUrl.startsWith("https://"),
     hasViewportMeta,
@@ -56,6 +90,8 @@ export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, 
     cms,
     cheapBuilder: cms != null && CHEAP_BUILDERS.includes(cms),
     publicPhone,
+    technologies: [...technologies],
+    socialProfiles,
   };
 }
 
@@ -68,27 +104,52 @@ const EMPTY: CheerioAudit = {
   cms: null,
   cheapBuilder: false,
   publicPhone: null,
+  technologies: [],
+  socialProfiles: {},
   robotsBlocked: false,
 };
 
-/** Fetch + analyze a homepage (respecting robots.txt). Never throws. */
-export async function auditWithCheerio(url: string): Promise<CheerioAudit> {
-  if (!(await isFetchAllowed(url))) {
-    return { ...EMPTY, robotsBlocked: true };
-  }
-  try {
-    const res = await axios.get<string>(url, {
+async function fetchPublicHomepage(initialUrl: string) {
+  let currentUrl = (await assertPublicHttpUrl(initialUrl)).toString();
+  for (let redirect = 0; redirect <= 5; redirect += 1) {
+    const res = await axios.get<string>(currentUrl, {
       timeout: 15_000,
-      maxRedirects: 5,
+      maxRedirects: 0,
+      maxContentLength: 2_000_000,
       responseType: "text",
       validateStatus: () => true,
       headers: { "User-Agent": "LeadForgeBot/1.0 (+audit)" },
     });
-    const finalUrl = (res.request?.res?.responseUrl as string) ?? url;
+    if (res.status >= 300 && res.status < 400 && res.headers.location) {
+      currentUrl = (await assertPublicHttpUrl(new URL(res.headers.location, currentUrl).toString())).toString();
+      continue;
+    }
+    return { res, finalUrl: currentUrl };
+  }
+  throw new Error("Website redirected too many times");
+}
+
+/** Fetch + analyze a homepage (respecting robots.txt). Never throws. */
+export async function auditWithCheerio(url: string): Promise<CheerioAudit> {
+  let safeUrl: string;
+  try {
+    safeUrl = (await assertPublicHttpUrl(url)).toString();
+  } catch {
+    return EMPTY;
+  }
+  if (!(await isFetchAllowed(safeUrl))) {
+    return { ...EMPTY, robotsBlocked: true };
+  }
+  try {
+    const { res, finalUrl } = await fetchPublicHomepage(safeUrl);
     if (res.status >= 400 || typeof res.data !== "string") {
       return { ...EMPTY, reachable: res.status < 400, httpStatus: res.status, hasHttps: finalUrl.startsWith("https://") };
     }
     const analyzed = analyzeHtml(res.data, finalUrl);
+    const poweredBy = String(res.headers["x-powered-by"] ?? "").trim();
+    if (poweredBy && !analyzed.technologies.some((tech) => tech.toLowerCase() === poweredBy.toLowerCase())) {
+      analyzed.technologies.push(poweredBy.slice(0, 80));
+    }
     return { reachable: true, httpStatus: res.status, robotsBlocked: false, ...analyzed };
   } catch {
     return EMPTY;

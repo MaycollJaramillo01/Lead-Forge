@@ -56,6 +56,25 @@ model leads {
   score_version        Int           @default(1)
   audit_data           Json?
   source_metadata      Json?
+  rating               Float?
+  reviews_count        Int?
+  owner_email          String?
+  owner_name           String?
+  owner_position       String?
+  page_speed_score     Int?
+  page_speed_issues    Json          @default("[]")
+  has_ssl              Boolean?
+  tech_stack           Json?
+  has_cms              Boolean?
+  social_profiles      Json?
+  pain_score           Int           @default(0)
+  pain_signals         Json          @default("[]")
+  recommended_service  String?
+  priority             String        @default("low")
+  enriched_at          DateTime?     @db.Timestamptz(6)
+  enrichment_status    String        @default("pending")
+  enrichment_error     String?
+  outreach_status      String        @default("not_contacted")
   audited_at           DateTime?     @db.Timestamptz(6)
   last_seen_at         DateTime      @default(now()) @db.Timestamptz(6)
   updated_at           DateTime      @default(now()) @db.Timestamptz(6)
@@ -64,6 +83,10 @@ model leads {
 
   @@index([normalized_name], map: "leads_normalized_name")
   @@index([opportunity_score(sort: Desc), created_at(sort: Desc)], map: "leads_opportunity_rank")
+  @@index([pain_score(sort: Desc), created_at(sort: Desc)], map: "idx_leads_pain_score")
+  @@index([priority], map: "idx_leads_priority")
+  @@index([enrichment_status], map: "idx_leads_enrichment_status")
+  @@index([outreach_status], map: "idx_leads_outreach_status")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

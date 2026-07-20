@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
-import { ArrowLeft, Database, ExternalLink, Globe2, MapPin, Phone, Target } from "lucide-react";
+import { ArrowLeft, CircleAlert, Database, ExternalLink, Gauge, Globe2, Layers3, LockKeyhole, Mail, MapPin, Phone, Target } from "lucide-react";
 import { inspectWhatsAppNumber } from "@/lib/contact/whatsapp";
+import { LeadScoreBadge } from "@/components/lead-score-badge";
+import type { LeadPriority } from "@/lib/lead-enrichment";
 import { ContactActions } from "./contact-actions";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +58,10 @@ export default async function LeadDetail({
     .filter(([key, value]) => key !== "recommended_service" && !key.endsWith("_fit") && key !== "contactability" && typeof value === "number" && value > 0)
     .sort((a, b) => Number(b[1]) - Number(a[1]))
     .slice(0, 4);
+  const painSignals = Array.isArray(lead.pain_signals) ? lead.pain_signals.filter((item: unknown): item is string => typeof item === "string") : [];
+  const pageSpeedIssues = Array.isArray(lead.page_speed_issues) ? lead.page_speed_issues.filter((item: unknown): item is string => typeof item === "string") : [];
+  const techStack = Array.isArray(lead.tech_stack) ? lead.tech_stack.filter((item: unknown): item is string => typeof item === "string") : [];
+  const priority = ["critical", "high", "medium", "low"].includes(String(lead.priority)) ? lead.priority as LeadPriority : "low";
 
   return (
     <div className="space-y-7">
@@ -72,6 +78,20 @@ export default async function LeadDetail({
           {lead.website && <a href={String(lead.website)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold hover:border-primary/40"><ExternalLink className="h-4 w-4" /> Abrir sitio</a>}
         </div>
       </header>
+
+      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+        <LeadScoreBadge score={Number(lead.pain_score ?? 0)} priority={priority} signals={painSignals} recommendedService={lead.recommended_service ? String(lead.recommended_service) : undefined} />
+        <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
+          <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[0.7rem] bg-primary/10 text-primary"><Gauge className="h-4 w-4" /></span><div><h2 className="font-display text-xl font-semibold">Análisis digital</h2><p className="text-xs text-muted-foreground">Rendimiento, seguridad y tecnología detectada</p></div></div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+            <Metric label="PageSpeed" value={lead.page_speed_score == null ? "Pendiente" : `${lead.page_speed_score}/100`} icon={Gauge} />
+            <Metric label="Seguridad" value={lead.has_ssl == null ? "Pendiente" : lead.has_ssl ? "SSL activo" : "Sin SSL"} icon={LockKeyhole} />
+            <Metric label="CMS" value={lead.has_cms == null ? "Pendiente" : lead.has_cms ? "Detectado" : "No detectado"} icon={Layers3} />
+          </div>
+          {techStack.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{techStack.map((tech: string) => <span key={tech} className="rounded-[0.45rem] bg-muted px-2.5 py-1 text-xs font-semibold">{tech}</span>)}</div>}
+          {pageSpeedIssues.length > 0 && <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm">{pageSpeedIssues.map((issue: string) => <li key={issue} className="flex items-start gap-2 text-muted-foreground"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /> {issue}</li>)}</ul>}
+        </section>
+      </div>
 
       <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -93,6 +113,8 @@ export default async function LeadDetail({
         <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
           <div className="mb-6 flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[0.7rem] bg-primary/10 text-primary"><Phone className="h-4 w-4" /></span><div><h2 className="font-display text-xl font-semibold tracking-[-0.025em]">Contacto y mercado</h2><p className="text-xs text-muted-foreground">Datos disponibles para revisión</p></div></div>
           <dl className="grid gap-x-8 gap-y-0 sm:grid-cols-2">
+            <Row label="Email del responsable" value={lead.owner_email ? <a href={`mailto:${String(lead.owner_email)}`} className="inline-flex items-center gap-2 font-semibold text-primary hover:underline"><Mail className="h-4 w-4" /> {String(lead.owner_email)}</a> : "No encontrado"} />
+            <Row label="Responsable" value={[lead.owner_name, lead.owner_position].filter(Boolean).join(" · ") || "No identificado"} />
             <Row label="Teléfono" value={lead.phone || "Sin teléfono"} />
             <Row label="Sitio web" value={lead.website ? <a href={String(lead.website)} target="_blank" rel="noopener noreferrer" className="break-all font-semibold text-primary hover:underline">{String(lead.website)}</a> : <span className="font-semibold text-primary">Sin sitio web</span>} />
             <Row label="Categoría" value={lead.category} />
@@ -128,6 +150,10 @@ export default async function LeadDetail({
 
 function ScoreCard({ label, value }: { label: string; value: number }) {
   return <div className="rounded-[0.85rem] bg-muted/[0.55] p-4"><p className="text-xs font-semibold text-muted-foreground">{label}</p><p className="mt-2 font-mono text-2xl font-semibold">{value}</p><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div></div>;
+}
+
+function Metric({ label, value, icon: Icon }: { label: string; value: string; icon: typeof Gauge }) {
+  return <div className="rounded-[0.8rem] bg-muted/[0.55] p-3"><Icon className="h-4 w-4 text-primary" /><p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</p><p className="mt-1 text-sm font-semibold">{value}</p></div>;
 }
 
 const REASON_LABELS: Record<string, string> = {

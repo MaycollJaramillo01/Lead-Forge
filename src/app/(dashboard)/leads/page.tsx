@@ -1,161 +1,187 @@
 import Link from "next/link";
 import { neon } from "@neondatabase/serverless";
-import { ArrowRight, Download, Filter, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, List, Search, Target, TriangleAlert, UsersRound } from "lucide-react";
+import { LeadListClient, type LeadListItem } from "./lead-list-client";
+import type { LeadPriority } from "@/lib/lead-enrichment";
 
 export const dynamic = "force-dynamic";
 
-export default async function LeadsPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | undefined>>;
-}) {
+type SearchParams = Record<string, string | string[] | undefined>;
+
+function one(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function jsonStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function priorityOf(value: unknown): LeadPriority {
+  return ["critical", "high", "medium", "low"].includes(String(value)) ? value as LeadPriority : "low";
+}
+
+function queryHref(sp: SearchParams, changes: Record<string, string | undefined>): string {
+  const params = new URLSearchParams();
+  Object.entries(sp).forEach(([key, value]) => {
+    if (Array.isArray(value)) value.forEach((item) => params.append(key, item));
+    else if (value) params.set(key, value);
+  });
+  Object.entries(changes).forEach(([key, value]) => value == null ? params.delete(key) : params.set(key, value));
+  return `/leads${params.size ? `?${params}` : ""}`;
+}
+
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const db = neon(process.env.DATABASE_URL!);
   const sp = await searchParams;
-  const conditions: string[] = [];
+  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
   const values: unknown[] = [];
   let idx = 1;
   let taskJoin = "";
   let nameSelect = "l.name";
   let phoneSelect = "l.phone";
-  let sourceSelect = "l.source";
-  let createdAtSelect = "l.created_at";
 
-  conditions.push(`LOWER(COALESCE(l.source, '')) <> 'yelp'`);
-  if (sp.state) { conditions.push(`l.region = $${idx++}`); values.push(sp.state); }
-  if (sp.zip) { conditions.push(`l.postal_code = $${idx++}`); values.push(sp.zip); }
-  if (sp.industry) { conditions.push(`l.category ILIKE $${idx++}`); values.push(`%${sp.industry}%`); }
-  if (sp.source) { conditions.push(`l.source = $${idx++}`); values.push(sp.source); }
-  if (sp.score) { conditions.push(`l.opportunity_score >= $${idx++}`); values.push(Number(sp.score)); }
-  if (sp.service) {
-    conditions.push(`l.score_breakdown->>'recommended_service' = $${idx++}`);
-    values.push(sp.service);
-  }
-  if (sp.task) {
-    taskJoin = `JOIN task_leads selected_tl
-      ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${idx++}`;
-    values.push(sp.task);
+  const state = one(sp.state);
+  const zip = one(sp.zip);
+  const category = one(sp.category) ?? one(sp.industry);
+  const location = one(sp.location);
+  const service = one(sp.service);
+  const task = one(sp.task);
+  const minPainScore = Math.max(0, Math.min(100, Number(one(sp.minPainScore) ?? 0)));
+  const maxPageSpeed = one(sp.maxPageSpeed);
+  const priorities = (Array.isArray(sp.priority) ? sp.priority : one(sp.priority)?.split(",") ?? [])
+    .filter((value): value is LeadPriority => ["critical", "high", "medium", "low"].includes(value));
+
+  if (state) { conditions.push(`l.region = $${idx++}`); values.push(state.toUpperCase()); }
+  if (zip) { conditions.push(`l.postal_code = $${idx++}`); values.push(zip); }
+  if (category) { conditions.push(`l.category ILIKE $${idx++}`); values.push(`%${category}%`); }
+  if (location) { conditions.push(`CONCAT_WS(' ', l.city, l.region, l.postal_code, l.location) ILIKE $${idx++}`); values.push(`%${location}%`); }
+  if (minPainScore > 0) { conditions.push(`l.pain_score >= $${idx++}`); values.push(minPainScore); }
+  if (priorities.length) { conditions.push(`l.priority = ANY($${idx++}::text[])`); values.push(priorities); }
+  if (one(sp.hasWebsite) === "true") conditions.push(`NULLIF(l.website, '') IS NOT NULL`);
+  if (one(sp.hasWebsite) === "false") conditions.push(`NULLIF(l.website, '') IS NULL`);
+  if (one(sp.hasSsl) === "true") conditions.push(`l.has_ssl = true`);
+  if (one(sp.hasSsl) === "false") conditions.push(`l.has_ssl = false`);
+  if (maxPageSpeed) { conditions.push(`l.page_speed_score <= $${idx++}`); values.push(Number(maxPageSpeed)); }
+  if (service) { conditions.push(`l.recommended_service = $${idx++}`); values.push(service); }
+  if (task && /^[0-9a-f-]{36}$/i.test(task)) {
+    taskJoin = `JOIN task_leads selected_tl ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${idx++}`;
+    values.push(task);
     nameSelect = "selected_tl.business_name_snapshot";
     phoneSelect = "selected_tl.phone_snapshot";
-    sourceSelect = "COALESCE(selected_tl.source_snapshot, l.source)";
-    createdAtSelect = "selected_tl.captured_at";
   }
 
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const leadsQuery = `
-    SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
-           l.website, ${phoneSelect} AS phone, l.email, ${sourceSelect} AS source, l.is_active,
-           l.opportunity_score, l.website_fit_score, l.ads_fit_score,
-           l.contactability_score, l.opportunity_band,
-           l.score_breakdown->>'recommended_service' AS recommended_service,
-           ${createdAtSelect} AS created_at
-    FROM leads l ${taskJoin} ${where}
-    ORDER BY l.opportunity_score DESC, l.contactability_score DESC, l.created_at DESC
-    LIMIT 200
-  `;
-  const [leads, sources, tasks] = await Promise.all([
-    values.length ? db(leadsQuery, values) : db(leadsQuery),
-    db`SELECT DISTINCT source FROM leads ORDER BY source`,
+  const page = Math.max(1, Number(one(sp.page) ?? 1) || 1);
+  const pageSize = 24;
+  const offset = (page - 1) * pageSize;
+  const sort = one(sp.sort) ?? "pain_score";
+  const sortColumn = { pain_score: "l.pain_score", rating: "l.rating", reviews_count: "l.reviews_count", created_at: "l.created_at" }[sort] ?? "l.pain_score";
+  const direction = one(sp.direction) === "asc" ? "ASC" : "DESC";
+  const where = `WHERE ${conditions.join(" AND ")}`;
+  const dataValues = [...values, pageSize, offset];
+
+  const [leadRows, statsRows, categories, services, tasks] = await Promise.all([
+    db(`
+      SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
+             l.website, ${phoneSelect} AS phone, l.owner_email, l.rating, l.reviews_count,
+             l.page_speed_score, l.has_ssl, l.tech_stack, l.pain_score, l.pain_signals,
+             l.recommended_service, l.priority, l.enrichment_status
+      FROM leads l ${taskJoin} ${where}
+      ORDER BY ${sortColumn} ${direction} NULLS LAST, l.id DESC
+      LIMIT $${idx++} OFFSET $${idx}
+    `, dataValues),
+    db(`
+      SELECT COUNT(*)::int AS total,
+             COALESCE(ROUND(AVG(l.pain_score)), 0)::int AS average_pain,
+             COUNT(*) FILTER (WHERE l.priority = 'critical')::int AS critical
+      FROM leads l ${taskJoin} ${where}
+    `, values),
+    db`SELECT DISTINCT category FROM leads WHERE category IS NOT NULL ORDER BY category LIMIT 100`,
+    db`SELECT DISTINCT recommended_service FROM leads WHERE recommended_service IS NOT NULL ORDER BY recommended_service`,
     db`SELECT id, keyword, location FROM scrape_tasks ORDER BY created_at DESC LIMIT 50`,
   ]);
 
+  const leads: LeadListItem[] = leadRows.map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+    category: row.category ? String(row.category) : null,
+    city: row.city ? String(row.city) : null,
+    region: row.region ? String(row.region) : null,
+    postal_code: row.postal_code ? String(row.postal_code) : null,
+    website: row.website ? String(row.website) : null,
+    phone: row.phone ? String(row.phone) : null,
+    owner_email: row.owner_email ? String(row.owner_email) : null,
+    rating: row.rating == null ? null : Number(row.rating),
+    reviews_count: row.reviews_count == null ? null : Number(row.reviews_count),
+    page_speed_score: row.page_speed_score == null ? null : Number(row.page_speed_score),
+    has_ssl: row.has_ssl == null ? null : Boolean(row.has_ssl),
+    tech_stack: jsonStringArray(row.tech_stack),
+    pain_score: Number(row.pain_score ?? 0),
+    pain_signals: jsonStringArray(row.pain_signals),
+    recommended_service: row.recommended_service ? String(row.recommended_service) : null,
+    priority: priorityOf(row.priority),
+    enrichment_status: ["pending", "processing", "completed", "failed"].includes(String(row.enrichment_status)) ? row.enrichment_status as LeadListItem["enrichment_status"] : "pending",
+  }));
+  const stats = statsRows[0] ?? { total: 0, average_pain: 0, critical: 0 };
+  const total = Number(stats.total ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const view = one(sp.view) === "grid" ? "grid" : "table";
+  const hasFilters = conditions.length > 1 || Boolean(task);
   const exportParams = new URLSearchParams();
-  for (const key of ["state", "zip", "industry", "source", "score", "service", "task"] as const) {
-    if (sp[key]) exportParams.set(key, sp[key]);
-  }
-  const exportUrl = `/api/leads/export?${exportParams}`;
-  const hasFilters = Boolean(sp.state || sp.zip || sp.industry || sp.source || sp.score || sp.service || sp.task);
-  const detailQuery = sp.task ? `?task=${encodeURIComponent(sp.task)}` : "";
+  Object.entries(sp).forEach(([key, value]) => {
+    if (key === "page" || key === "view") return;
+    if (Array.isArray(value)) value.forEach((item) => exportParams.append(key, item)); else if (value) exportParams.set(key, value);
+  });
+  const detailQuery = task ? `?task=${encodeURIComponent(task)}` : "";
 
   return (
     <div className="space-y-7">
       <header className="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.12em] text-primary">BASE DE OPORTUNIDADES</p>
-          <h1 className="mt-3 font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Cada lead, listo para decidir.</h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Ordenados por necesidad digital, actividad y facilidad de contacto. El score indica probabilidad operativa, no una garantía de compra.</p>
-        </div>
-        <a href={exportUrl} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[0.75rem] border border-border bg-white px-4 text-sm font-semibold hover:-translate-y-0.5 hover:border-primary/40">
-          <Download className="h-4 w-4" strokeWidth={1.8} /> Descargar vista
-        </a>
+        <div><p className="text-xs font-semibold tracking-[0.12em] text-primary">INTELIGENCIA DE OPORTUNIDADES</p><h1 className="mt-3 font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Dolor digital, a primera vista.</h1><p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Prioriza negocios por señales verificables, enriquece contactos en lote y enfoca tu equipo donde existe una necesidad concreta.</p></div>
+        <a href={`/api/leads/export?${exportParams}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[0.75rem] border border-border bg-white px-4 text-sm font-semibold hover:-translate-y-0.5 hover:border-primary/40"><Download className="h-4 w-4" /> Exportar CSV</a>
       </header>
 
-      <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-4 sm:p-5">
-        <div className="mb-4 flex items-center gap-2 text-sm font-semibold"><Filter className="h-4 w-4 text-primary" strokeWidth={1.8} /> Afinar resultados</div>
-        <form className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-[6rem_7rem_1fr_0.7fr_0.7fr_0.8fr_1.1fr_auto_auto]" method="get">
-          <input name="state" defaultValue={sp.state} placeholder="Estado" maxLength={2} aria-label="Estado" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 uppercase focus:border-primary focus:outline-none" />
-          <input name="zip" defaultValue={sp.zip} placeholder="ZIP" aria-label="Código ZIP" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none" />
-          <input name="industry" defaultValue={sp.industry} placeholder="Categoría o señal" aria-label="Categoría" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none" />
-          <select name="source" defaultValue={sp.source ?? ""} aria-label="Fuente" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none">
-            <option value="">Todas las fuentes</option>
-            {sources.map((source) => <option key={String(source.source)} value={String(source.source)}>{String(source.source)}</option>)}
-          </select>
-          <select name="score" defaultValue={sp.score ?? ""} aria-label="Score mínimo" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none">
-            <option value="">Cualquier score</option>
-            <option value="70">Hot · 70+</option>
-            <option value="50">Warm · 50+</option>
-          </select>
-          <select name="service" defaultValue={sp.service ?? ""} aria-label="Servicio recomendado" className="h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none">
-            <option value="">Web o Ads</option>
-            <option value="website">Sitio web</option>
-            <option value="ads">Campañas Ads</option>
-          </select>
-          <select name="task" defaultValue={sp.task ?? ""} aria-label="Tarea" className="h-11 min-w-0 rounded-[0.7rem] border border-border bg-background/60 px-3 focus:border-primary focus:outline-none">
-            <option value="">Todas las tareas</option>
-            {tasks.map((task) => <option key={String(task.id)} value={String(task.id)}>{String(task.keyword)} — {String(task.location)}</option>)}
-          </select>
-          <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[0.7rem] bg-foreground px-4 font-semibold text-white hover:bg-primary"><Search className="h-4 w-4" /> Filtrar</button>
-          {hasFilters && <Link href="/leads" className="inline-flex min-h-11 items-center justify-center rounded-[0.7rem] px-3 font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">Limpiar</Link>}
-        </form>
+      <section className="grid gap-3 sm:grid-cols-3" aria-label="Resumen de leads">
+        <StatCard icon={UsersRound} label="Leads filtrados" value={total} />
+        <StatCard icon={Target} label="Pain score promedio" value={Number(stats.average_pain ?? 0)} suffix="/100" />
+        <StatCard icon={TriangleAlert} label="Críticos" value={Number(stats.critical ?? 0)} danger />
       </section>
 
-      <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-muted-foreground"><strong className="font-mono text-xl font-semibold text-foreground">{leads.length}</strong> resultados visibles</p>
-        <p className="hidden text-xs text-muted-foreground sm:block">Máximo 200 por vista</p>
-      </div>
-
-      {leads.length === 0 ? (
-        <section className="grid min-h-64 place-items-center rounded-[1.2rem] border border-dashed border-border bg-white/[0.45] px-6 text-center">
-          <div><p className="font-display text-xl font-semibold">No encontramos leads con estos filtros.</p><p className="mt-2 text-sm text-muted-foreground">Prueba una búsqueda más amplia o crea una nueva tarea.</p><Link href="/campaigns" className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-primary">Ir a búsquedas <ArrowRight className="h-4 w-4" /></Link></div>
-        </section>
-      ) : (
-        <>
-          <div className="grid gap-3 md:hidden">
-            {leads.map((lead) => <LeadCard key={String(lead.id)} lead={lead} detailQuery={detailQuery} />)}
+      <details open className="group rounded-[1.2rem] border border-border bg-white/[0.72] p-4 sm:p-5">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold"><span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" /> Filtros avanzados</span><span className="text-xs text-muted-foreground group-open:hidden">Mostrar</span></summary>
+        <form className="mt-4 grid gap-4" method="get">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Field label="Categoría"><select name="category" defaultValue={category ?? ""} className="filter-control"><option value="">Todas</option>{categories.map((item) => <option key={String(item.category)} value={String(item.category)}>{String(item.category)}</option>)}</select></Field>
+            <Field label="Ubicación"><input name="location" defaultValue={location} placeholder="Ciudad, estado o ZIP" className="filter-control" /></Field>
+            <Field label="Sitio web"><select name="hasWebsite" defaultValue={one(sp.hasWebsite) ?? ""} className="filter-control"><option value="">Cualquiera</option><option value="true">Tiene web</option><option value="false">Sin web</option></select></Field>
+            <Field label="SSL"><select name="hasSsl" defaultValue={one(sp.hasSsl) ?? ""} className="filter-control"><option value="">Cualquiera</option><option value="true">SSL activo</option><option value="false">Sin SSL</option></select></Field>
+            <Field label="Pain score mínimo"><input type="range" name="minPainScore" min="0" max="100" step="10" defaultValue={minPainScore} className="h-11 w-full accent-[hsl(var(--primary))]" /><span className="text-xs text-muted-foreground">Seleccionado: {minPainScore}/100</span></Field>
+            <Field label="Velocidad web"><select name="maxPageSpeed" defaultValue={maxPageSpeed ?? ""} className="filter-control"><option value="">Cualquier velocidad</option><option value="70">Lenta · 70 o menos</option><option value="50">Muy lenta · 50 o menos</option></select></Field>
+            <Field label="Servicio recomendado"><select name="service" defaultValue={service ?? ""} className="filter-control"><option value="">Todos</option>{services.map((item) => <option key={String(item.recommended_service)} value={String(item.recommended_service)}>{String(item.recommended_service)}</option>)}</select></Field>
+            <Field label="Búsqueda de origen"><select name="task" defaultValue={task ?? ""} className="filter-control"><option value="">Todas</option>{tasks.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.keyword)} — {String(item.location)}</option>)}</select></Field>
           </div>
-          <section className="hidden overflow-hidden rounded-[1.2rem] border border-border bg-white/[0.72] md:block">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] text-sm">
-                <thead className="bg-muted/[0.45] text-left text-[11px] font-semibold tracking-[0.08em] text-muted-foreground">
-                  <tr><th className="px-6 py-3">NEGOCIO</th><th className="px-6 py-3">SCORE</th><th className="px-6 py-3">SERVICIO</th><th className="px-6 py-3">MERCADO</th><th className="px-6 py-3">CATEGORÍA</th><th className="px-6 py-3">CONTACTO</th><th className="px-6 py-3"><span className="sr-only">Abrir</span></th></tr>
-                </thead>
-                <tbody className="divide-y divide-border/80">
-                  {leads.map((lead) => (
-                    <tr key={String(lead.id)} className="group hover:bg-muted/[0.35]">
-                      <td className="max-w-xs px-6 py-4"><Link href={`/leads/${lead.id}${detailQuery}`} className="font-semibold group-hover:text-primary">{String(lead.name)}</Link><p className="mt-1 text-xs text-muted-foreground">{lead.website ? "Con sitio web" : "Sin sitio web"}</p></td>
-                      <td className="px-6 py-4"><span className={`inline-flex min-w-12 justify-center rounded-[0.45rem] px-2.5 py-1 font-mono text-xs font-semibold ${Number(lead.opportunity_score) >= 70 ? "bg-emerald-50 text-emerald-700" : Number(lead.opportunity_score) >= 50 ? "bg-amber-50 text-amber-800" : "bg-muted text-muted-foreground"}`}>{String(lead.opportunity_score ?? 0)}</span><p className="mt-1 text-[11px] uppercase text-muted-foreground">{String(lead.opportunity_band ?? "cold")}</p></td>
-                      <td className="px-6 py-4"><span className="font-semibold">{lead.recommended_service === "ads" ? "Campañas Ads" : "Sitio web"}</span><p className="mt-1 text-[11px] text-muted-foreground">Web {String(lead.website_fit_score ?? 0)} · Ads {String(lead.ads_fit_score ?? 0)}</p></td>
-                      <td className="px-6 py-4 text-muted-foreground">{lead.city ? String(lead.city) : "—"}{lead.region ? `, ${lead.region}` : ""}<p className="mt-1 font-mono text-[11px]">{lead.postal_code ? String(lead.postal_code) : ""}</p></td>
-                      <td className="max-w-xs px-6 py-4 text-muted-foreground">{lead.category ? String(lead.category) : "—"}</td>
-                      <td className="px-6 py-4"><p className="font-mono text-xs">{lead.phone ? String(lead.phone) : "Sin teléfono"}</p><p className={`mt-1 text-xs ${lead.is_active ? "text-primary" : "text-muted-foreground"}`}>{lead.is_active ? "Activo" : "Sin confirmar"}</p></td>
-                      <td className="px-6 py-4 text-right"><Link href={`/leads/${lead.id}${detailQuery}`} aria-label={`Abrir ${lead.name}`} className="inline-grid h-9 w-9 place-items-center rounded-[0.6rem] border border-border group-hover:border-primary/40 group-hover:text-primary"><ArrowRight className="h-4 w-4" /></Link></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      )}
+          <fieldset><legend className="text-xs font-semibold text-muted-foreground">Prioridad</legend><div className="mt-2 flex flex-wrap gap-2">{(["critical", "high", "medium", "low"] as LeadPriority[]).map((priority) => <label key={priority} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[0.65rem] border border-border bg-background/60 px-3 text-sm"><input type="checkbox" name="priority" value={priority} defaultChecked={priorities.includes(priority)} className="h-4 w-4 accent-[hsl(var(--primary))]" /> {priority === "critical" ? "Crítica" : priority === "high" ? "Alta" : priority === "medium" ? "Media" : "Baja"}</label>)}</div></fieldset>
+          <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
+            <Field label="Ordenar por"><select name="sort" defaultValue={sort} className="filter-control min-w-44"><option value="pain_score">Pain score</option><option value="rating">Rating</option><option value="reviews_count">Reseñas</option><option value="created_at">Fecha</option></select></Field>
+            <select name="direction" defaultValue={one(sp.direction) ?? "desc"} aria-label="Dirección de orden" className="filter-control"><option value="desc">Mayor primero</option><option value="asc">Menor primero</option></select>
+            <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[0.7rem] bg-foreground px-5 text-sm font-semibold text-white hover:bg-primary"><Search className="h-4 w-4" /> Aplicar filtros</button>
+            {hasFilters && <Link href="/leads" className="inline-flex min-h-11 items-center justify-center px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">Limpiar</Link>}
+          </div>
+        </form>
+      </details>
+
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground"><strong className="font-mono text-xl text-foreground">{total}</strong> resultados · página {page} de {totalPages}</p><div className="inline-flex rounded-[0.7rem] border border-border bg-white p-1"><Link href={queryHref(sp, { view: "table", page: "1" })} aria-label="Vista de tabla" aria-current={view === "table" ? "true" : undefined} className={`grid h-10 w-10 place-items-center rounded-[0.5rem] ${view === "table" ? "bg-foreground text-white" : "text-muted-foreground"}`}><List className="h-4 w-4" /></Link><Link href={queryHref(sp, { view: "grid", page: "1" })} aria-label="Vista de tarjetas" aria-current={view === "grid" ? "true" : undefined} className={`grid h-10 w-10 place-items-center rounded-[0.5rem] ${view === "grid" ? "bg-foreground text-white" : "text-muted-foreground"}`}><Grid2X2 className="h-4 w-4" /></Link></div></div>
+
+      {leads.length ? <LeadListClient initialLeads={leads} detailQuery={detailQuery} view={view} /> : <section className="grid min-h-64 place-items-center rounded-[1.2rem] border border-dashed border-border bg-white/[0.45] px-6 text-center"><div><p className="font-display text-xl font-semibold">No hay leads con estos filtros.</p><p className="mt-2 text-sm text-muted-foreground">Amplía el rango o inicia una búsqueda nueva.</p><Link href="/campaigns" className="mt-5 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">Nueva búsqueda <ArrowRight className="h-4 w-4" /></Link></div></section>}
+
+      {totalPages > 1 && <nav aria-label="Paginación" className="flex items-center justify-center gap-3">{page > 1 ? <Link href={queryHref(sp, { page: String(page - 1) })} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold"><ArrowLeft className="h-4 w-4" /> Anterior</Link> : <span />}{page < totalPages && <Link href={queryHref(sp, { page: String(page + 1) })} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold">Siguiente <ArrowRight className="h-4 w-4" /></Link>}</nav>}
     </div>
   );
 }
 
-function LeadCard({ lead, detailQuery }: { lead: Record<string, unknown>; detailQuery: string }) {
-  return (
-    <Link href={`/leads/${lead.id}${detailQuery}`} className="rounded-[1rem] border border-border bg-white/[0.72] p-4 active:scale-[0.99]">
-      <div className="flex items-start justify-between gap-4"><div><p className="font-semibold">{String(lead.name)}</p><p className="mt-1 text-xs text-muted-foreground">{lead.city ? String(lead.city) : "—"}{lead.region ? `, ${lead.region}` : ""}</p></div><ArrowRight className="h-4 w-4 text-muted-foreground" /></div>
-      <p className="mt-4 text-xs leading-5 text-muted-foreground">{lead.category ? String(lead.category) : "Sin categoría"}</p>
-      <div className="mt-4 flex items-center justify-between gap-3 text-xs"><span className="rounded-[0.4rem] bg-muted px-2 py-1 font-mono font-semibold">Score {String(lead.opportunity_score ?? 0)}</span><span className="font-semibold text-primary">{lead.recommended_service === "ads" ? "Campañas Ads" : "Sitio web"}</span></div>
-    </Link>
-  );
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="grid gap-1.5 text-xs font-semibold text-muted-foreground">{label}{children}</label>;
+}
+
+function StatCard({ icon: Icon, label, value, suffix = "", danger = false }: { icon: typeof UsersRound; label: string; value: number; suffix?: string; danger?: boolean }) {
+  return <article className="rounded-[1rem] border border-border bg-white/[0.74] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-muted-foreground">{label}</p><p className={`mt-2 font-mono text-3xl font-semibold tabular-nums ${danger ? "text-red-700" : ""}`}>{value}{suffix}</p></div><span className={`grid h-11 w-11 place-items-center rounded-[0.7rem] ${danger ? "bg-red-50 text-red-700" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span></div></article>;
 }

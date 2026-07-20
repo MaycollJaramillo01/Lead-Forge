@@ -16,6 +16,7 @@ export const createCampaignSchema = z
     centerLat: z.number().min(-90).max(90).optional(),
     centerLon: z.number().min(-180).max(180).optional(),
     requirePhone: z.boolean().default(false),
+    dailyNicheKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     provider: z.enum(["overpass", "latino_construction"]).default("overpass"),
   })
   .superRefine((d, context) => {
@@ -33,9 +34,29 @@ export const leadsQuerySchema = z.object({
   industry: z.string().optional(),
   source: z.string().optional(),
   task: z.string().uuid().optional(),
-  priority: z.enum(["hot", "warm", "cold"]).optional(),
+  priority: z.string().optional().transform((value, context) => {
+    if (!value) return undefined;
+    const priorities = value.split(",").filter(Boolean);
+    if (!priorities.every((item) => ["critical", "high", "medium", "low", "hot", "warm", "cold"].includes(item))) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: "invalid priority" });
+      return z.NEVER;
+    }
+    return priorities;
+  }),
   minScore: z.coerce.number().int().min(0).max(100).optional(),
-  service: z.enum(["website", "ads"]).optional(),
+  minPainScore: z.coerce.number().int().min(0).max(100).optional(),
+  maxPainScore: z.coerce.number().int().min(0).max(100).optional(),
+  category: z.string().max(120).optional(),
+  location: z.string().max(120).optional(),
+  hasWebsite: z.enum(["true", "false"]).optional().transform((value) => value == null ? undefined : value === "true"),
+  hasSsl: z.enum(["true", "false"]).optional().transform((value) => value == null ? undefined : value === "true"),
+  maxPageSpeed: z.coerce.number().int().min(0).max(100).optional(),
+  enrichmentStatus: z.enum(["pending", "processing", "completed", "failed"]).optional(),
+  sort: z.enum(["pain_score", "rating", "reviews_count", "created_at"]).default("pain_score"),
+  direction: z.enum(["asc", "desc"]).default("desc"),
+  service: z.string().max(255).optional(),
   take: z.coerce.number().int().min(1).max(200).default(50),
   skip: z.coerce.number().int().min(0).default(0),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });

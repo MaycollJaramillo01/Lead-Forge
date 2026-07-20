@@ -57,4 +57,14 @@ describe("POST /api/campaigns", () => {
     expect(response.status).toBe(202);
     expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({ country: "GB", city: "London", state: "Greater London" }));
   });
+
+  it("passes the daily niche marker to the queued task", async () => {
+    const response = await POST(new Request("http://localhost/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ industry: "roofing", country: "US", city: "Houston", state: "TX", dailyNicheKey: "2026-07-20" }),
+    }));
+    expect(response.status).toBe(202);
+    expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({ dailyNicheKey: "2026-07-20" }));
+  });
 });

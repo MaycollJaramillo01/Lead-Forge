@@ -10,6 +10,8 @@ export interface PageSpeedResult {
   accessibilityScore: number | null; // 0..1
   lcpMs: number | null;
   cls: number | null;
+  fidMs: number | null;
+  tbtMs: number | null;
   isMobileFriendly: boolean | null;
 }
 
@@ -20,6 +22,8 @@ export function parsePageSpeed(data: any): PageSpeedResult {
   const audits = lr?.audits ?? {};
   const lcp = audits["largest-contentful-paint"]?.numericValue;
   const cls = audits["cumulative-layout-shift"]?.numericValue;
+  const tbt = audits["total-blocking-time"]?.numericValue;
+  const fid = data?.loadingExperience?.metrics?.FIRST_INPUT_DELAY_MS?.percentile;
   const viewport = audits["viewport"]?.score; // 1 = has a proper viewport meta
   return {
     perfScore: cats.performance?.score ?? null,
@@ -27,6 +31,8 @@ export function parsePageSpeed(data: any): PageSpeedResult {
     accessibilityScore: cats.accessibility?.score ?? null,
     lcpMs: lcp != null ? Math.round(lcp) : null,
     cls: cls != null ? Number(cls.toFixed(3)) : null,
+    fidMs: fid != null ? Math.round(Number(fid)) : null,
+    tbtMs: tbt != null ? Math.round(Number(tbt)) : null,
     isMobileFriendly: viewport != null ? viewport === 1 : null,
   };
 }

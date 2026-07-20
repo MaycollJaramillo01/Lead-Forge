@@ -12,7 +12,7 @@
   --destructive: 0 72% 51%;
 }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: clip; }
 
 body {
   background: hsl(var(--background));
@@ -66,6 +66,12 @@ input, select, textarea {
 }
 
 input::placeholder, textarea::placeholder { color: hsl(var(--muted-foreground) / 0.72); }
+
+@layer components {
+  .filter-control {
+    @apply h-11 rounded-[0.7rem] border border-border bg-background/60 px-3 text-sm text-foreground focus:border-primary focus:outline-none;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

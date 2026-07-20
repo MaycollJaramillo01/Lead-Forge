@@ -45,6 +45,7 @@ export async function isFetchAllowed(targetUrl: string): Promise<boolean> {
     try {
       const res = await axios.get(`${origin}/robots.txt`, {
         timeout: 10_000,
+        maxRedirects: 0,
         validateStatus: () => true,
       });
       if (res.status >= 200 && res.status < 300 && typeof res.data === "string") {
