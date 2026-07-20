@@ -1,5 +1,6 @@
 import { getSql } from "@/lib/db";
 import { runAudit, type AuditResult } from "@/lib/audit";
+import { isSmallBusinessLead } from "@/lib/markets/chains";
 import { findLatinoAudienceSignal } from "@/lib/markets/latinoConstruction";
 import {
   buildDedupeKey,
@@ -149,7 +150,10 @@ async function auditDiscoveredLeads(
   provider: ScrapeTaskPayload["provider"],
   requirePhone: boolean,
 ): Promise<PreparedLead[]> {
-  const preliminary = leads.map((raw) => {
+  // El nicho son PyMEs: las cadenas nacionales (Home Depot, Walmart, etc.)
+  // se descartan antes de gastar auditorías o cupo de PageSpeed en ellas.
+  const independents = leads.filter((raw) => isSmallBusinessLead(raw));
+  const preliminary = independents.map((raw) => {
     const signal = provider === "latino_construction"
       ? findLatinoAudienceSignal(raw.business_name, raw.raw_tags)
       : null;
@@ -163,8 +167,9 @@ async function auditDiscoveredLeads(
     .slice(0, auditLimit);
   const auditByKey = new Map<string, AuditResult>();
 
-  for (let index = 0; index < websites.length; index += 4) {
-    const batch = websites.slice(index, index + 4);
+  // 2 concurrent audits: 4 simultaneous PageSpeed calls were tripping the per-minute quota (429)
+  for (let index = 0; index < websites.length; index += 2) {
+    const batch = websites.slice(index, index + 2);
     const audits = await Promise.all(batch.map((lead) => runAudit(lead.normalizedWebsite)));
     audits.forEach((audit, offset) => auditByKey.set(batch[offset].dedupeKey, audit));
   }

@@ -37,29 +37,44 @@ export function parsePageSpeed(data: any): PageSpeedResult {
   };
 }
 
+const MAX_ATTEMPTS = 3;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function runPageSpeed(
   websiteUrl: string,
 ): Promise<PageSpeedResult | null> {
   if (!(await withinDailyBudget("pagespeed", "BUDGET_PAGESPEED_DAILY"))) {
     return null; // budget guard: degrade rather than burn the free tier
   }
-  try {
-    const res = await axios.get(URL, {
-      params: {
-        url: websiteUrl,
-        strategy: "mobile",
-        category: ["performance", "seo", "accessibility"],
-        key: process.env.PAGESPEED_API_KEY || undefined,
-      },
-      // axios serializes array params as category=performance&category=seo
-      paramsSerializer: { indexes: null },
-      timeout: 60_000,
-    });
-    await logUsage({ provider: "pagespeed", endpoint: "runPagespeed", httpStatus: res.status });
-    return parsePageSpeed(res.data);
-  } catch (err) {
-    const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
-    await logUsage({ provider: "pagespeed", endpoint: "runPagespeed", httpStatus: status });
-    return null; // a failed audit shouldn't kill the pipeline; score with what we have
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const res = await axios.get(URL, {
+        params: {
+          url: websiteUrl,
+          strategy: "mobile",
+          category: ["performance", "seo", "accessibility"],
+          key: process.env.PAGESPEED_API_KEY || undefined,
+        },
+        // axios serializes array params as category=performance&category=seo
+        paramsSerializer: { indexes: null },
+        // Lighthouse regularly takes ~60 s on heavy pages; 60 s timed out real sites
+        timeout: 95_000,
+      });
+      await logUsage({ provider: "pagespeed", endpoint: "runPagespeed", httpStatus: res.status });
+      return parsePageSpeed(res.data);
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
+      await logUsage({ provider: "pagespeed", endpoint: "runPagespeed", httpStatus: status });
+      // 429 = per-minute quota; back off and retry instead of dropping the audit
+      if (status === 429 && attempt < MAX_ATTEMPTS) {
+        await sleep(attempt * 5_000 + Math.random() * 2_000);
+        continue;
+      }
+      return null; // a failed audit shouldn't kill the pipeline; score with what we have
+    }
   }
+  return null;
 }

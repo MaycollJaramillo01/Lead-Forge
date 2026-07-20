@@ -6,6 +6,7 @@ import { inspectWhatsAppNumber } from "@/lib/contact/whatsapp";
 import { LeadScoreBadge } from "@/components/lead-score-badge";
 import type { LeadPriority } from "@/lib/lead-enrichment";
 import { ContactActions } from "./contact-actions";
+import { RunAnalysisButton } from "./run-analysis";
 
 export const dynamic = "force-dynamic";
 export default async function LeadDetail({
@@ -60,7 +61,21 @@ export default async function LeadDetail({
     .slice(0, 4);
   const painSignals = Array.isArray(lead.pain_signals) ? lead.pain_signals.filter((item: unknown): item is string => typeof item === "string") : [];
   const pageSpeedIssues = Array.isArray(lead.page_speed_issues) ? lead.page_speed_issues.filter((item: unknown): item is string => typeof item === "string") : [];
-  const techStack = Array.isArray(lead.tech_stack) ? lead.tech_stack.filter((item: unknown): item is string => typeof item === "string") : [];
+
+  // La auditoría del scraping vive en audit_data; el enriquecimiento manual llena
+  // las columnas dedicadas. La tarjeta usa lo que exista de ambas fuentes.
+  const auditData = (lead.audit_data && typeof lead.audit_data === "object" ? lead.audit_data : null) as Record<string, any> | null;
+  const auditTech = (auditData?.techStack && typeof auditData.techStack === "object" ? auditData.techStack : null) as Record<string, unknown> | null;
+  const auditCms = auditTech && typeof auditTech.cms === "string" ? auditTech.cms : null;
+  const pageSpeedScore = lead.page_speed_score ?? (auditData?.perfScore != null ? Math.round(Number(auditData.perfScore) * 100) : null);
+  const hasSsl = lead.has_ssl ?? (auditData ? Boolean(auditData.hasHttps) : null);
+  const hasCms = lead.has_cms ?? (auditData ? Boolean(auditCms) : null);
+
+  const techStackDb = Array.isArray(lead.tech_stack) ? lead.tech_stack.filter((item: unknown): item is string => typeof item === "string") : [];
+  const auditTechnologies = Array.isArray(auditTech?.technologies) ? auditTech.technologies.filter((item: unknown): item is string => typeof item === "string") : [];
+  const techStack = techStackDb.length ? techStackDb : [...new Set([...(auditCms ? [auditCms] : []), ...auditTechnologies])];
+  const hasWebsite = Boolean(lead.website);
+  const analysisPending = hasWebsite && pageSpeedScore == null && lead.has_ssl == null && auditData == null;
   const priority = ["critical", "high", "medium", "low"].includes(String(lead.priority)) ? lead.priority as LeadPriority : "low";
 
   return (
@@ -82,11 +97,15 @@ export default async function LeadDetail({
       <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
         <LeadScoreBadge score={Number(lead.pain_score ?? 0)} priority={priority} signals={painSignals} recommendedService={lead.recommended_service ? String(lead.recommended_service) : undefined} />
         <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
-          <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[0.7rem] bg-primary/10 text-primary"><Gauge className="h-4 w-4" /></span><div><h2 className="font-display text-xl font-semibold">Análisis digital</h2><p className="text-xs text-muted-foreground">Rendimiento, seguridad y tecnología detectada</p></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[0.7rem] bg-primary/10 text-primary"><Gauge className="h-4 w-4" /></span><div><h2 className="font-display text-xl font-semibold">Análisis digital</h2><p className="text-xs text-muted-foreground">Rendimiento, seguridad y tecnología detectada</p></div></div>
+            {hasWebsite && <RunAnalysisButton leadId={String(lead.id)} pending={analysisPending} />}
+          </div>
+          {!hasWebsite && <p className="mt-4 rounded-[0.7rem] bg-muted/[0.55] p-3 text-sm text-muted-foreground">Este negocio no tiene sitio web, así que no hay nada que analizar. Esa es justamente la oportunidad de venta.</p>}
           <div className="mt-5 grid gap-3 sm:grid-cols-3">
-            <Metric label="PageSpeed" value={lead.page_speed_score == null ? "Pendiente" : `${lead.page_speed_score}/100`} icon={Gauge} />
-            <Metric label="Seguridad" value={lead.has_ssl == null ? "Pendiente" : lead.has_ssl ? "SSL activo" : "Sin SSL"} icon={LockKeyhole} />
-            <Metric label="CMS" value={lead.has_cms == null ? "Pendiente" : lead.has_cms ? "Detectado" : "No detectado"} icon={Layers3} />
+            <Metric label="PageSpeed" value={!hasWebsite ? "Sin sitio web" : pageSpeedScore == null ? "Pendiente" : `${pageSpeedScore}/100`} icon={Gauge} />
+            <Metric label="Seguridad" value={!hasWebsite ? "Sin sitio web" : hasSsl == null ? "Pendiente" : hasSsl ? "SSL activo" : "Sin SSL"} icon={LockKeyhole} />
+            <Metric label="CMS" value={!hasWebsite ? "Sin sitio web" : hasCms == null ? "Pendiente" : hasCms ? "Detectado" : "No detectado"} icon={Layers3} />
           </div>
           {techStack.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{techStack.map((tech: string) => <span key={tech} className="rounded-[0.45rem] bg-muted px-2.5 py-1 text-xs font-semibold">{tech}</span>)}</div>}
           {pageSpeedIssues.length > 0 && <ul className="mt-4 space-y-2 border-t border-border pt-4 text-sm">{pageSpeedIssues.map((issue: string) => <li key={issue} className="flex items-start gap-2 text-muted-foreground"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /> {issue}</li>)}</ul>}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { getIndustry } from "@/lib/industry/map";
+import { isSmallBusinessLead } from "@/lib/markets/chains";
 import {
   googlePlacesEnabled,
   googlePlacesProvider,
@@ -95,10 +96,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    const results = await googlePlacesProvider.discover({
+    const discovered = await googlePlacesProvider.discover({
       ...parsed.data,
       state: parsed.data.country === "US" ? parsed.data.state?.toUpperCase() : parsed.data.state,
     });
+    const results = discovered.filter((lead) => isSmallBusinessLead(lead));
     return NextResponse.json(
       {
         results,
