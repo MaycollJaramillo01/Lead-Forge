@@ -5,6 +5,7 @@ import { ArrowLeft, CircleAlert, Database, ExternalLink, Gauge, Globe2, Layers3,
 import { inspectWhatsAppNumber } from "@/lib/contact/whatsapp";
 import { LeadScoreBadge } from "@/components/lead-score-badge";
 import type { LeadPriority } from "@/lib/lead-enrichment";
+import { CallBriefPanel } from "./call-brief";
 import { ContactActions } from "./contact-actions";
 import { RunAnalysisButton } from "./run-analysis";
 
@@ -127,6 +128,8 @@ export default async function LeadDetail({
           <div><p className="text-xs font-semibold text-muted-foreground">SEÑALES PRINCIPALES</p><div className="mt-2 flex flex-wrap gap-2">{scoreReasons.length ? scoreReasons.map(([key]) => <span key={key} className="rounded-[0.45rem] bg-muted px-2.5 py-1 text-xs">{reasonLabel(key)}</span>) : <span className="text-sm text-muted-foreground">Aún no hay suficientes señales.</span>}</div></div>
         </div>
       </section>
+
+      <CallBriefPanel leadId={String(lead.id)} hasPhone={Boolean(lead.phone)} />
 
       <div className="grid gap-4 lg:grid-cols-[1.12fr_0.88fr]">
         <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">

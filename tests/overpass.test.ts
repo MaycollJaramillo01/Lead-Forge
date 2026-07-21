@@ -34,6 +34,13 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["amenity"="dentist"](32.6,-97,32.9,-96.6);');
   });
 
+  it("queries broad tags (office=company) alongside specific cleaning tags", () => {
+    const ql = buildOverpassQL("cleaning", { industry: "cleaning", city: "London", state: "Greater London", country: "GB" });
+    expect(ql).toContain('node["craft"="cleaning"](area.searchArea);');
+    expect(ql).toContain('node["shop"="dry_cleaning"](area.searchArea);');
+    expect(ql).toContain('node["office"="company"](area.searchArea);');
+  });
+
   it("throws on unknown industry", () => {
     expect(() => buildOverpassQL("aliens", { industry: "aliens", city: "Dallas" })).toThrow();
   });
@@ -85,5 +92,26 @@ describe("parseOverpassResponse", () => {
   it("marks parsed UK leads with GB", () => {
     const [lead] = parseOverpassResponse({ elements: [{ type: "node", id: 9, tags: { name: "London Roofing", phone: "020 7946 0958" } }] }, "roofing", "GB");
     expect(lead.country).toBe("GB");
+  });
+
+  it("drops office=company offices that don't read as cleaning, keeps real cleaners", () => {
+    const leads = parseOverpassResponse(
+      {
+        elements: [
+          { type: "node", id: 1, lat: 1, lon: 1, tags: { name: "Accenture", office: "company" } },
+          { type: "node", id: 2, lat: 1, lon: 1, tags: { name: "2 Sisters Food Group Head Office", office: "company" } },
+          { type: "node", id: 3, lat: 1, lon: 1, tags: { name: "MVL Cleaning Services", office: "company" } },
+          { type: "node", id: 4, lat: 1, lon: 1, tags: { name: "Cleanur Services", office: "company" } },
+          { type: "node", id: 5, lat: 1, lon: 1, tags: { name: "Spotless Window Valeting", craft: "cleaning" } },
+        ],
+      },
+      "cleaning",
+      "GB",
+    );
+    expect(leads.map((l) => l.business_name)).toEqual([
+      "MVL Cleaning Services",
+      "Cleanur Services",
+      "Spotless Window Valeting",
+    ]);
   });
 });

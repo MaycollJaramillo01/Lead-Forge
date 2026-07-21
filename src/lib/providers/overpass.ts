@@ -73,6 +73,13 @@ function tagSelector(f: OsmTagFilter): string {
   return `["${f.k}"="${f.v}"]`;
 }
 
+/** True when an element's tags satisfy a single filter (value "*"/undefined = any). */
+function tagMatches(tags: Record<string, string>, f: OsmTagFilter): boolean {
+  const value = tags[f.k];
+  if (value == null) return false;
+  return !f.v || f.v === "*" || value === f.v;
+}
+
 /** Pure: build Overpass QL for an industry over an area. Unit-tested. */
 export function buildOverpassQL(
   industrySlug: string,
@@ -82,7 +89,8 @@ export function buildOverpassQL(
   if (!industry) throw new Error(`unknown industry: ${industrySlug}`);
   const area = resolveArea(p);
   const stmts: string[] = [];
-  for (const f of industry.osm) {
+  // Broad tags are queried too, then name-filtered at parse time.
+  for (const f of [...industry.osm, ...(industry.broadOsm ?? [])]) {
     const sel = tagSelector(f);
     stmts.push(`  node${sel}${area.clause};`);
     stmts.push(`  way${sel}${area.clause};`);
@@ -98,12 +106,23 @@ export function parseOverpassResponse(
   country: "US" | "GB" = "US",
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
+  const broad = industry?.broadOsm ?? [];
+  const hints = (industry?.nameHints ?? []).map((h) => h.toLowerCase());
   const now = new Date().toISOString();
   const out: NormalizedLead[] = [];
   for (const el of json.elements ?? []) {
     const tags = el.tags ?? {};
     const name = tags.name ?? tags["operator"] ?? "";
     if (!name) continue; // unnamed geometry is not a sellable lead
+    // A result that qualifies ONLY through a broad tag (e.g. office=company)
+    // must look like the category by name, or it's a corporate office, not a lead.
+    if (broad.length) {
+      const isSpecific = (industry?.osm ?? []).some((f) => tagMatches(tags, f));
+      if (!isSpecific && broad.some((f) => tagMatches(tags, f))) {
+        const lower = name.toLowerCase();
+        if (!hints.some((h) => lower.includes(h))) continue;
+      }
+    }
     const lat = el.lat ?? el.center?.lat;
     const lon = el.lon ?? el.center?.lon;
     out.push({

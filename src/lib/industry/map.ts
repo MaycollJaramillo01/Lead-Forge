@@ -15,6 +15,15 @@ export interface IndustryDef {
   name: string;
   naics: string;
   osm: OsmTagFilter[];
+  /**
+   * Generic tags (e.g. office=company) that by themselves don't prove the
+   * category — they just mean "a company's office". A lead that matches ONLY a
+   * broad tag is kept only when its name contains a `nameHints` term; otherwise
+   * the query drags in every corporate HQ and conglomerate. A specific `osm`
+   * match always wins and skips the name check.
+   */
+  broadOsm?: OsmTagFilter[];
+  nameHints?: string[];
   /** OSM tags that map to {cms} or builder hints are handled in audit, not here */
 }
 
@@ -53,7 +62,18 @@ export const INDUSTRIES: IndustryDef[] = [
     slug: "cleaning",
     name: "Cleaning",
     naics: "561720",
-    osm: [{ k: "craft", v: "cleaning" }, { k: "office", v: "company" }],
+    osm: [
+      { k: "craft", v: "cleaning" },
+      { k: "shop", v: "dry_cleaning" },
+      { k: "shop", v: "laundry" },
+    ],
+    // office=company is generic: keep it only for names that read as a cleaning
+    // business, otherwise it pulls in Accenture, conglomerate HQs, etc.
+    broadOsm: [{ k: "office", v: "company" }],
+    nameHints: [
+      "clean", "cleaner", "cleaning", "valet", "janitor",
+      "laundr", "hygiene", "maid", "housekeep",
+    ],
   },
   {
     slug: "flooring",
