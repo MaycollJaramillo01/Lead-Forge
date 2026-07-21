@@ -1,19 +1,29 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { getSql } from "@/lib/db";
 import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-const bodySchema = z.union([
+const leadBodySchema = z.union([
   z.array(z.coerce.string().regex(/^\d+$/)).min(1).max(20),
   z.object({
     leadIds: z.array(z.coerce.string().regex(/^\d+$/)).min(1).max(20),
     force: z.boolean().optional().default(false),
   }),
 ]);
+
+const taskBodySchema = z.object({
+  taskId: z.string().uuid(),
+  limit: z.coerce.number().int().min(1).max(10).optional().default(5),
+  minOpportunityScore: z.coerce.number().int().min(0).max(100).optional().default(70),
+  force: z.boolean().optional().default(false),
+});
+
+const bodySchema = z.union([leadBodySchema, taskBodySchema]);
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -22,6 +32,7 @@ export async function POST(request: Request) {
   const leadId = new URL(request.url).searchParams.get("leadId");
   let leadIds: string[];
   let force = false;
+  let selection: { taskId: string; requested: number; selected: number; minOpportunityScore: number } | undefined;
   if (leadId) {
     if (!/^\d+$/.test(leadId)) return NextResponse.json({ error: "leadId inválido" }, { status: 400 });
     leadIds = [leadId];
@@ -34,8 +45,33 @@ export async function POST(request: Request) {
     }
     const parsed = bodySchema.safeParse(payload);
     if (!parsed.success) return NextResponse.json({ error: "validation", issues: parsed.error.flatten() }, { status: 400 });
-    leadIds = Array.isArray(parsed.data) ? parsed.data : parsed.data.leadIds;
-    force = Array.isArray(parsed.data) ? false : parsed.data.force;
+    if (!Array.isArray(parsed.data) && "taskId" in parsed.data) {
+      const sql = getSql();
+      const candidateRows = await sql`
+        SELECT l.id
+        FROM task_leads tl
+        JOIN leads l ON l.id = tl.lead_id
+        WHERE tl.task_id = ${parsed.data.taskId}
+          AND l.opportunity_score BETWEEN ${parsed.data.minOpportunityScore} AND 100
+        ORDER BY
+          CASE WHEN NULLIF(l.website, '') IS NOT NULL THEN 0 ELSE 1 END,
+          l.opportunity_score DESC,
+          l.contactability_score DESC,
+          l.id DESC
+        LIMIT ${parsed.data.limit}
+      `;
+      leadIds = (candidateRows as Array<Record<string, unknown>>).map((row) => String(row.id));
+      force = parsed.data.force;
+      selection = {
+        taskId: parsed.data.taskId,
+        requested: parsed.data.limit,
+        selected: leadIds.length,
+        minOpportunityScore: parsed.data.minOpportunityScore,
+      };
+    } else {
+      leadIds = Array.isArray(parsed.data) ? parsed.data : parsed.data.leadIds;
+      force = Array.isArray(parsed.data) ? false : parsed.data.force;
+    }
   }
 
   const uniqueIds = [...new Set(leadIds)];
@@ -54,7 +90,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json(
-    { enriched: leads.length, failed: failures.length, leads, failures },
+    { enriched: leads.length, failed: failures.length, leads, failures, selection },
     { headers: { "Cache-Control": "private, no-store, max-age=0" } },
   );
 }

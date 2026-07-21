@@ -149,11 +149,14 @@ function techFromAudit(audit: AuditResult): string[] {
   return [...new Set([...(cms ? [cms] : []), ...technologies])];
 }
 
-export async function enrichLead(lead: BasicLead): Promise<EnrichedLead> {
+export async function enrichLead(
+  lead: BasicLead,
+  existingAudit: AuditResult | null = null,
+): Promise<EnrichedLead> {
   const website = normalizeWebsite(lead.website);
   const domain = website ? domainOf(website) : null;
   const [audit, hunter] = await Promise.all([
-    website ? runAudit(website) : Promise.resolve(null),
+    website ? (existingAudit ?? runAudit(website)) : Promise.resolve(null),
     domain ? findEmail(domain) : Promise.resolve(null),
   ]);
 
@@ -231,6 +234,16 @@ function cachedLeadFromRow(row: Record<string, unknown>): EnrichedLead {
   };
 }
 
+function recentAuditFromRow(row: Record<string, unknown>): AuditResult | null {
+  if (!row.audit_data || typeof row.audit_data !== "object" || !row.audited_at) return null;
+  const auditedAt = new Date(String(row.audited_at));
+  if (!Number.isFinite(auditedAt.getTime()) || Date.now() - auditedAt.getTime() >= CACHE_TTL_MS) return null;
+
+  const audit = row.audit_data as Partial<AuditResult>;
+  if (typeof audit.hasWebsite !== "boolean" || typeof audit.hasHttps !== "boolean") return null;
+  return audit as AuditResult;
+}
+
 export async function enrichLeadById(leadId: string, force = false): Promise<EnrichedLead> {
   if (!/^\d+$/.test(leadId)) throw new Error("Invalid lead id");
   const sql = getSql();
@@ -253,7 +266,9 @@ export async function enrichLeadById(leadId: string, force = false): Promise<Enr
   if (!(claimed as unknown[]).length) throw new Error("Lead enrichment is already processing");
 
   try {
-    const enriched = await enrichLead(basicLeadFromRow(row));
+    // The discovery pipeline already audits a bounded number of websites. Reusing
+    // that fresh result avoids paying PageSpeed twice while Hunter still runs.
+    const enriched = await enrichLead(basicLeadFromRow(row), recentAuditFromRow(row));
     await sql`
       UPDATE leads SET
         website = COALESCE(${enriched.website ?? null}, website),
