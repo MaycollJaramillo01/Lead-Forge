@@ -33,6 +33,21 @@ export function dailyNicheKey(at = new Date()): string {
   return at.toISOString().slice(0, 10);
 }
 
+/**
+ * Auto-select several markets for a country so a run isn't limited to one city.
+ * Rotates the window by day so, over time, every listed market is covered.
+ */
+export function autoSelectMarkets(
+  country: DailyNicheCountry,
+  at = new Date(),
+  count = 3,
+): DailyNicheMarket[] {
+  const markets = DAILY_MARKETS[country];
+  const size = Math.max(1, Math.min(count, markets.length));
+  const start = (utcDayNumber(at) * size) % markets.length;
+  return Array.from({ length: size }, (_, index) => markets[(start + index) % markets.length]);
+}
+
 export function getDailyNiche(country: DailyNicheCountry, at = new Date()) {
   const day = utcDayNumber(at);
   const industry = INDUSTRIES[day % INDUSTRIES.length];

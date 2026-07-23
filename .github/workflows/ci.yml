@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # Placeholder values so prisma generate + next build run without real secrets.
+    # No real DB connection happens: every data page is force-dynamic.
+    env:
+      DATABASE_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
+      DIRECT_URL: "postgresql://ci:ci@localhost:5432/ci?sslmode=disable"
+      AUTH_SECRET: "ci-placeholder-secret-please-override-in-prod"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Prisma client
+        run: npx prisma generate
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      # NOTE: ESLint is not configured in this repo yet. Add a flat config
+      # (eslint + @next/eslint-plugin-next) and re-enable a lint step here.

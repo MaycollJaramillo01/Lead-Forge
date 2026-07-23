@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getDailyNiche } from "@/lib/markets/dailyNiche";
+import { autoSelectMarkets, getDailyNiche } from "@/lib/markets/dailyNiche";
 
 describe("daily niche rotation", () => {
   it("returns the same niche for both countries on the same UTC day", () => {
@@ -18,5 +18,20 @@ describe("daily niche rotation", () => {
     expect(tomorrow.key).toBe("2026-07-21");
     expect(tomorrow.industry.slug).not.toBe(today.industry.slug);
     expect(today.nextUpdateAt.toISOString()).toBe("2026-07-21T00:00:00.000Z");
+  });
+});
+
+describe("autoSelectMarkets (multi-location)", () => {
+  it("picks several distinct markets instead of one", () => {
+    const markets = autoSelectMarkets("US", new Date("2026-07-20T12:00:00.000Z"), 3);
+    expect(markets).toHaveLength(3);
+    const names = markets.map((m) => `${m.city}|${m.state}`);
+    expect(new Set(names).size).toBe(3);
+  });
+
+  it("rotates the window across days to cover every market", () => {
+    const a = autoSelectMarkets("GB", new Date("2026-07-20T12:00:00.000Z"), 3).map((m) => m.city);
+    const b = autoSelectMarkets("GB", new Date("2026-07-21T12:00:00.000Z"), 3).map((m) => m.city);
+    expect(a).not.toEqual(b);
   });
 });

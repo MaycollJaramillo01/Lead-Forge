@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import { generateCallBrief, type CallBriefInput } from "@/lib/outreach/call-brief";
 import { NemotronBudgetError, NemotronConfigError } from "@/lib/providers/nemotron";
+import { rateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,12 @@ export async function POST(
 ) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Nemotron is a paid tier: cap per-user generation to protect the quota.
+  const rl = await rateLimit(`call-brief:${session.user?.id ?? "anon"}`, 20, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Demasiadas solicitudes. Intenta en un minuto." }, { status: 429 });
+  }
 
   const { id } = await params;
   const sql = getSql();

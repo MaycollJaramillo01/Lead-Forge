@@ -6,8 +6,8 @@ describe("buildOverpassQL", () => {
     const ql = buildOverpassQL("roofing", { industry: "roofing", city: "Dallas", state: "TX" });
     expect(ql).toContain('area["ISO3166-2"="US-TX"]["admin_level"="4"]->.st;');
     expect(ql).toContain('area["name"="Dallas"]["boundary"="administrative"](area.st)->.searchArea;');
-    expect(ql).toContain('node["craft"="roofer"](area.searchArea);');
-    expect(ql).toContain('node["shop"="roofer"](area.searchArea);');
+    expect(ql).toContain('node["craft"="roofer"](area.searchArea)(area.country);');
+    expect(ql).toContain('node["shop"="roofer"](area.searchArea)(area.country);');
     expect(ql).toContain("out center tags;");
   });
 
@@ -20,10 +20,12 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["craft"="hvac"](around:10000,32.78,-96.8);');
   });
 
-  it("scopes a UK city to its administrative region", () => {
+  it("scopes a UK city to its administrative region and country", () => {
     const ql = buildOverpassQL("roofing", { industry: "roofing", city: "London", state: "Greater London", country: "GB" });
+    expect(ql).toContain('area["ISO3166-1"="GB"]["admin_level"="2"]->.country;');
     expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.st;');
     expect(ql).toContain('area["name"="London"]["boundary"="administrative"](area.st)->.searchArea;');
+    expect(ql).toContain('node["craft"="roofer"](area.searchArea)(area.country);');
   });
 
   it("builds a bbox query", () => {
@@ -36,9 +38,9 @@ describe("buildOverpassQL", () => {
 
   it("queries broad tags (office=company) alongside specific cleaning tags", () => {
     const ql = buildOverpassQL("cleaning", { industry: "cleaning", city: "London", state: "Greater London", country: "GB" });
-    expect(ql).toContain('node["craft"="cleaning"](area.searchArea);');
-    expect(ql).toContain('node["shop"="dry_cleaning"](area.searchArea);');
-    expect(ql).toContain('node["office"="company"](area.searchArea);');
+    expect(ql).toContain('node["craft"="cleaning"](area.searchArea)(area.country);');
+    expect(ql).toContain('node["shop"="dry_cleaning"](area.searchArea)(area.country);');
+    expect(ql).toContain('node["office"="company"](area.searchArea)(area.country);');
   });
 
   it("throws on unknown industry", () => {

@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
-  Building2,
   Download,
   LayoutDashboard,
   Map,
   Search,
+  ShieldCheck,
   UsersRound,
 } from "lucide-react";
 
@@ -24,9 +24,12 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, isAdmin = false }: { children: React.ReactNode; isAdmin?: boolean }) {
   const pathname = usePathname();
-  const current = NAV.find((item) => isActive(pathname, item.href)) ?? NAV[0];
+  const desktopNav = isAdmin
+    ? [...NAV, { href: "/admin", label: "Admin", mobileLabel: "Admin", hint: "Usuarios y salud", icon: ShieldCheck }]
+    : NAV;
+  const current = desktopNav.find((item) => isActive(pathname, item.href)) ?? NAV[0];
 
   return (
     <div className="min-h-dvh bg-background">
@@ -44,7 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Navegación principal" className="flex-1 px-4">
           <p className="px-3 pb-3 text-[11px] font-semibold tracking-[0.16em] text-white/[0.35]">ESPACIO DE TRABAJO</p>
           <div className="space-y-1.5">
-            {NAV.map((item) => {
+            {desktopNav.map((item) => {
               const active = isActive(pathname, item.href);
               return (
                 <Link

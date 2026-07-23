@@ -7,6 +7,7 @@ import {
   googlePlacesEnabled,
   googlePlacesProvider,
 } from "@/lib/providers/googlePlaces";
+import { rateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,10 @@ export async function POST(req: Request) {
   const session = await auth();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const rl = await rateLimit(`google-places:${session.user?.id ?? "anon"}`, 20, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Demasiadas búsquedas seguidas. Intenta en un minuto." }, { status: 429 });
   }
   if (!googlePlacesEnabled()) {
     return NextResponse.json(

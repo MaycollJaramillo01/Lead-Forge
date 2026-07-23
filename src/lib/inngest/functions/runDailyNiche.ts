@@ -1,29 +1,41 @@
 import { getSql } from "@/lib/db";
-import { dailyNicheKey, getDailyNiche, type DailyNicheCountry } from "@/lib/markets/dailyNiche";
+import { autoSelectMarkets, dailyNicheKey, getDailyNiche, type DailyNicheCountry } from "@/lib/markets/dailyNiche";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { inngest } from "../client";
 
+const MARKETS_PER_COUNTRY = Math.max(1, Number(process.env.DAILY_NICHE_MARKETS ?? "3"));
+
+/** Fan out the day's niche across several auto-selected markets, not just one. */
 async function enqueueCountryNiche(country: DailyNicheCountry, at: Date) {
   const daily = getDailyNiche(country, at);
+  const markets = autoSelectMarkets(country, at, MARKETS_PER_COUNTRY);
   const sql = getSql();
-  const existing = await sql`
-    SELECT id FROM scrape_tasks
-    WHERE request_payload->>'dailyNicheKey' = ${daily.key}
-      AND request_payload->>'country' = ${country}
-    LIMIT 1
-  ` as Array<Record<string, unknown>>;
-  if (existing[0]) return { country, taskId: String(existing[0].id), duplicate: true };
+  const results: Array<{ country: string; city: string; taskId: string; duplicate: boolean }> = [];
 
-  const taskId = await enqueueScrapeTask({
-    provider: "overpass",
-    industry: daily.industry.slug,
-    country,
-    city: daily.market.city,
-    state: daily.market.state,
-    requirePhone: true,
-    dailyNicheKey: daily.key,
-  });
-  return { country, taskId, duplicate: false };
+  for (const market of markets) {
+    const existing = (await sql`
+      SELECT id FROM scrape_tasks
+      WHERE request_payload->>'dailyNicheKey' = ${daily.key}
+        AND request_payload->>'country' = ${country}
+        AND request_payload->>'city' = ${market.city}
+      LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    if (existing[0]) {
+      results.push({ country, city: market.city, taskId: String(existing[0].id), duplicate: true });
+      continue;
+    }
+    const taskId = await enqueueScrapeTask({
+      provider: "overpass",
+      industry: daily.industry.slug,
+      country,
+      city: market.city,
+      state: market.state,
+      requirePhone: true,
+      dailyNicheKey: daily.key,
+    });
+    results.push({ country, city: market.city, taskId, duplicate: false });
+  }
+  return { country, industry: daily.industry.slug, markets: results };
 }
 
 export const runDailyNiche = inngest.createFunction(

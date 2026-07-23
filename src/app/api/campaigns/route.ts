@@ -3,12 +3,19 @@ import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { createCampaignSchema } from "@/lib/validation";
+import { rateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Each search fans out to external providers; cap task creation per user.
+  const rl = await rateLimit(`campaigns:${session.user?.id ?? "anon"}`, 30, 60);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Demasiadas búsquedas seguidas. Intenta en un minuto." }, { status: 429 });
+  }
 
   const parsed = createCampaignSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

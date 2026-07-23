@@ -126,6 +126,12 @@ model task_locks {
   expires_at DateTime @db.Timestamptz(6)
 }
 
+model rate_limits {
+  key          String   @id
+  count        Int      @default(0)
+  window_start DateTime @default(now()) @db.Timestamptz(6)
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model users {

@@ -55,6 +55,10 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
     // Disambiguate by state via admin boundaries when provided.
     const stateCode = p.state?.trim();
     const country = p.country ?? "US";
+    // A same-named city exists in other countries (Santa Ana/El Salvador,
+    // Brownsville/PA vs TX). Constrain every result element to the country area
+    // as well, which is a reliable node-in-area filter, so homonyms drop out.
+    const countryArea = `area["ISO3166-1"="${country}"]["admin_level"="2"]->.country;\n`;
     const stateFilter = stateCode
       ? country === "US"
         ? `area["ISO3166-2"="US-${stateCode.toUpperCase()}"]["admin_level"="4"]->.st;\n`
@@ -63,7 +67,10 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
     const cityArea = stateCode
       ? `area["name"="${p.city}"]["boundary"="administrative"](area.st)->.searchArea;`
       : `area["name"="${p.city}"]["boundary"="administrative"]->.searchArea;`;
-    return { clause: "(area.searchArea)", preamble: `${stateFilter}${cityArea}\n` };
+    return {
+      clause: "(area.searchArea)(area.country)",
+      preamble: `${countryArea}${stateFilter}${cityArea}\n`,
+    };
   }
   throw new Error("overpass: need center+radiusKm, bbox, or city");
 }

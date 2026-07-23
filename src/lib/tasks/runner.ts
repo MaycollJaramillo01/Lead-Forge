@@ -94,6 +94,29 @@ export function filterLeadsForPersistence(
   return leads.filter((lead) => Boolean(lead.normalizedName && lead.normalizedPhone));
 }
 
+/** How long a business stays "already captured" and is skipped on re-scrape. */
+const DEDUP_WINDOW_DAYS = Math.max(0, Number(process.env.SCRAPE_DEDUP_DAYS ?? "30"));
+
+/**
+ * Drops leads whose dedupe_key was already captured within the dedup window so a
+ * monthly (or more frequent) re-scrape never re-imports the same businesses.
+ * Set SCRAPE_DEDUP_DAYS=0 to disable.
+ */
+export async function excludeRecentlySeen(leads: PreparedLead[]): Promise<PreparedLead[]> {
+  if (DEDUP_WINDOW_DAYS <= 0) return leads;
+  const keys = [...new Set(leads.map((lead) => lead.dedupeKey).filter(Boolean))];
+  if (!keys.length) return leads;
+  const sql = getSql();
+  const rows = (await sql`
+    SELECT dedupe_key
+    FROM leads
+    WHERE dedupe_key = ANY(${keys}::text[])
+      AND last_seen_at >= NOW() - make_interval(days => ${DEDUP_WINDOW_DAYS})
+  `) as Array<Record<string, unknown>>;
+  const seen = new Set(rows.map((row) => String(row.dedupe_key)));
+  return leads.filter((lead) => !seen.has(lead.dedupeKey));
+}
+
 /** Pure in-batch dedupe and sales-priority ordering. */
 export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
   const bestByKey = new Map<string, PreparedLead>();
@@ -159,7 +182,9 @@ async function auditDiscoveredLeads(
       : null;
     return prepareLead(raw, null, signal);
   });
-  const ranked = dedupeAndRankLeads(preliminary);
+  // Skip businesses already captured within the dedup window before spending
+  // audits/quota on them; this is the "no repeats within a month" guarantee.
+  const ranked = await excludeRecentlySeen(dedupeAndRankLeads(preliminary));
   const auditLimit = Math.max(0, Math.min(50, Number(process.env.LEAD_AUDIT_LIMIT ?? "20")));
   const websites = ranked
     .filter((lead) => lead.normalizedWebsite)

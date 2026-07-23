@@ -1,7 +1,6 @@
-import { isIP } from "node:net";
-import { lookup } from "node:dns/promises";
 import * as cheerio from "cheerio";
 import { isFetchAllowed } from "@/lib/compliance/robots";
+import { assertPublicHttpUrl } from "@/lib/security/public-url";
 
 const MAX_HTML_BYTES = 2_000_000;
 const MAX_PAGES = 4;
@@ -69,39 +68,6 @@ export function extractPublicEmails(html: string): string[] {
   return [...found];
 }
 
-function isPrivateAddress(address: string): boolean {
-  if (address === "::1" || address === "0:0:0:0:0:0:0:1") return true;
-  if (/^(?:fc|fd|fe80):/i.test(address)) return true;
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some(Number.isNaN)) return false;
-  const [a, b] = parts;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    a >= 224
-  );
-}
-
-async function assertPublicUrl(url: URL): Promise<void> {
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error("unsupported protocol");
-  const hostname = url.hostname.toLowerCase();
-  if (hostname === "localhost" || hostname.endsWith(".local")) throw new Error("private host");
-
-  if (isIP(hostname)) {
-    if (isPrivateAddress(hostname)) throw new Error("private address");
-    return;
-  }
-
-  const addresses = await lookup(hostname, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
-    throw new Error("private address");
-  }
-}
-
 interface FetchedPage {
   url: string;
   html: string;
@@ -110,7 +76,7 @@ interface FetchedPage {
 async function fetchPublicHtml(input: URL): Promise<FetchedPage | null> {
   let current = new URL(input);
   for (let redirect = 0; redirect <= 3; redirect += 1) {
-    await assertPublicUrl(current);
+    await assertPublicHttpUrl(current.toString());
     if (!(await isFetchAllowed(current.toString()))) return null;
 
     const response = await fetch(current, {
