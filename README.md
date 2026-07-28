@@ -12,6 +12,16 @@ The ranking is transparent and uses observable signals only:
 
 It does not infer protected traits or guarantee that a business will buy.
 
+## License and contributions
+
+LeadForge is proprietary software. Access to this repository does not grant
+ownership or permission to distribute, sublicense, sell, or commercially
+exploit the project without the owner's prior written agreement. See
+[`LICENSE.md`](LICENSE.md).
+
+Every collaborator must sign [`CONTRIBUTOR_AGREEMENT.md`](CONTRIBUTOR_AGREEMENT.md)
+before a contribution is accepted.
+
 ## Architecture
 
 Next.js App Router · Neon Postgres · Prisma migrations/introspection · Inngest ·
