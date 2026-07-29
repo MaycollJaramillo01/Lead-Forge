@@ -5,6 +5,7 @@ import {
   runEmailEnrichmentBatch,
   runScheduledEmailEnrichment,
 } from "./runEmailEnrichmentBatch";
+import { runSmartleadSync } from "./smartlead-sync";
 
 export const functions = [
   runScrapeTask,
@@ -12,4 +13,5 @@ export const functions = [
   reconcileStuckTasks,
   runEmailEnrichmentBatch,
   runScheduledEmailEnrichment,
+  runSmartleadSync,
 ];

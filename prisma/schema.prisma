@@ -91,6 +91,8 @@ model leads {
   outreach_channel                 String?
   outreach_batch_id                String?       @db.Uuid
   outreach_reserved_at             DateTime?     @db.Timestamptz(6)
+  synced_to_smartlead              Boolean?      @default(false)
+  smartlead_synced_at              DateTime?     @db.Timestamptz(6)
   last_contacted_at                DateTime?     @db.Timestamptz(6)
   audited_at                       DateTime?     @db.Timestamptz(6)
   last_seen_at                     DateTime      @default(now()) @db.Timestamptz(6)
@@ -108,6 +110,7 @@ model leads {
   @@index([email_verification_status, opportunity_score(sort: Desc)], map: "idx_leads_email_verification")
   @@index([dnc_status], map: "idx_leads_dnc_status")
   @@index([outreach_batch_id], map: "idx_leads_outreach_batch")
+  @@index([synced_to_smartlead, created_at(sort: Asc), id], map: "idx_leads_smartlead_pending")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
