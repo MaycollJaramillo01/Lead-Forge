@@ -1,41 +1,46 @@
 import { getSql } from "@/lib/db";
-import { autoSelectMarkets, dailyNicheKey, getDailyNiche, type DailyNicheCountry } from "@/lib/markets/dailyNiche";
+import { autoSelectMarkets, dailyNicheKey, getDailyNicheIndustries, type DailyNicheCountry } from "@/lib/markets/dailyNiche";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { inngest } from "../client";
 
-const MARKETS_PER_COUNTRY = Math.max(1, Number(process.env.DAILY_NICHE_MARKETS ?? "3"));
+const MARKETS_PER_COUNTRY = Math.max(1, Number(process.env.DAILY_NICHE_MARKETS ?? "5"));
+const INDUSTRIES_PER_DAY = Math.max(1, Number(process.env.DAILY_NICHE_INDUSTRIES ?? "4"));
 
-/** Fan out the day's niche across several auto-selected markets, not just one. */
+/** Fan out several industries across several auto-selected markets, not just one of each. */
 async function enqueueCountryNiche(country: DailyNicheCountry, at: Date) {
-  const daily = getDailyNiche(country, at);
+  const key = dailyNicheKey(at);
+  const industries = getDailyNicheIndustries(at, INDUSTRIES_PER_DAY);
   const markets = autoSelectMarkets(country, at, MARKETS_PER_COUNTRY);
   const sql = getSql();
-  const results: Array<{ country: string; city: string; taskId: string; duplicate: boolean }> = [];
+  const results: Array<{ country: string; industry: string; city: string; taskId: string; duplicate: boolean }> = [];
 
-  for (const market of markets) {
-    const existing = (await sql`
-      SELECT id FROM scrape_tasks
-      WHERE request_payload->>'dailyNicheKey' = ${daily.key}
-        AND request_payload->>'country' = ${country}
-        AND request_payload->>'city' = ${market.city}
-      LIMIT 1
-    `) as Array<Record<string, unknown>>;
-    if (existing[0]) {
-      results.push({ country, city: market.city, taskId: String(existing[0].id), duplicate: true });
-      continue;
+  for (const industry of industries) {
+    for (const market of markets) {
+      const existing = (await sql`
+        SELECT id FROM scrape_tasks
+        WHERE request_payload->>'dailyNicheKey' = ${key}
+          AND request_payload->>'country' = ${country}
+          AND request_payload->>'city' = ${market.city}
+          AND request_payload->>'industry' = ${industry.slug}
+        LIMIT 1
+      `) as Array<Record<string, unknown>>;
+      if (existing[0]) {
+        results.push({ country, industry: industry.slug, city: market.city, taskId: String(existing[0].id), duplicate: true });
+        continue;
+      }
+      const taskId = await enqueueScrapeTask({
+        provider: "overpass",
+        industry: industry.slug,
+        country,
+        city: market.city,
+        state: market.state,
+        requirePhone: true,
+        dailyNicheKey: key,
+      });
+      results.push({ country, industry: industry.slug, city: market.city, taskId, duplicate: false });
     }
-    const taskId = await enqueueScrapeTask({
-      provider: "overpass",
-      industry: daily.industry.slug,
-      country,
-      city: market.city,
-      state: market.state,
-      requirePhone: true,
-      dailyNicheKey: daily.key,
-    });
-    results.push({ country, city: market.city, taskId, duplicate: false });
   }
-  return { country, industry: daily.industry.slug, markets: results };
+  return { country, industries: industries.map((i) => i.slug), markets: results };
 }
 
 export const runDailyNiche = inngest.createFunction(

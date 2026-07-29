@@ -126,6 +126,14 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "General contractors",
     naics: "236118",
     osm: [{ k: "office", v: "construction_company" }, { k: "craft", v: "builder" }],
+    // office=construction_company is rare in OSM tagging practice; most general
+    // contractors end up mapped generically as office=company. Same fix as
+    // cleaning: keep the broad tag only when the name reads as a contractor.
+    broadOsm: [{ k: "office", v: "company" }],
+    nameHints: [
+      "construction", "contractor", "contracting", "builder", "building",
+      "remodel", "renovation", "masonry", "concrete", "excavat", "demolition",
+    ],
   },
 ];
 

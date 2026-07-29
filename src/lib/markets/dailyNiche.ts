@@ -15,6 +15,21 @@ const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
     { city: "Miami", state: "FL", region: "Florida" },
     { city: "Chicago", state: "IL", region: "Midwest" },
     { city: "Phoenix", state: "AZ", region: "Southwest" },
+    { city: "San Antonio", state: "TX", region: "Texas" },
+    { city: "Dallas", state: "TX", region: "Texas" },
+    { city: "San Diego", state: "CA", region: "West" },
+    { city: "San Jose", state: "CA", region: "West" },
+    { city: "Austin", state: "TX", region: "Texas" },
+    { city: "Jacksonville", state: "FL", region: "Florida" },
+    { city: "Fort Worth", state: "TX", region: "Texas" },
+    { city: "Columbus", state: "OH", region: "Midwest" },
+    { city: "Charlotte", state: "NC", region: "Southeast" },
+    { city: "Indianapolis", state: "IN", region: "Midwest" },
+    { city: "Seattle", state: "WA", region: "West" },
+    { city: "Denver", state: "CO", region: "West" },
+    { city: "Boston", state: "MA", region: "Northeast" },
+    { city: "Nashville", state: "TN", region: "Southeast" },
+    { city: "Detroit", state: "MI", region: "Midwest" },
   ],
   GB: [
     { city: "London", state: "Greater London", region: "England" },
@@ -22,6 +37,16 @@ const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
     { city: "Birmingham", state: "West Midlands", region: "England" },
     { city: "Leeds", state: "West Yorkshire", region: "England" },
     { city: "Glasgow", state: "Scotland", region: "Scotland" },
+    { city: "Liverpool", state: "Merseyside", region: "England" },
+    { city: "Sheffield", state: "South Yorkshire", region: "England" },
+    { city: "Newcastle upon Tyne", state: "Tyne and Wear", region: "England" },
+    { city: "Nottingham", state: "Nottinghamshire", region: "England" },
+    { city: "Leicester", state: "Leicestershire", region: "England" },
+    { city: "Edinburgh", state: "Scotland", region: "Scotland" },
+    { city: "Cardiff", state: "Wales", region: "Wales" },
+    { city: "Belfast", state: "Northern Ireland", region: "Northern Ireland" },
+    { city: "Southampton", state: "Hampshire", region: "England" },
+    { city: "Coventry", state: "West Midlands", region: "England" },
   ],
 };
 
@@ -61,4 +86,16 @@ export function getDailyNiche(country: DailyNicheCountry, at = new Date()) {
     markets,
     nextUpdateAt: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)),
   };
+}
+
+/**
+ * Several industries for the same day instead of just one, so the daily cron
+ * fans out enough tasks to matter at volume. The first entry always matches
+ * `getDailyNiche(...).industry` so the UI's "today's niche" stays consistent
+ * with what the cron actually queues first.
+ */
+export function getDailyNicheIndustries(at = new Date(), count = 4) {
+  const day = utcDayNumber(at);
+  const size = Math.max(1, Math.min(count, INDUSTRIES.length));
+  return Array.from({ length: size }, (_, index) => INDUSTRIES[(day + index) % INDUSTRIES.length]);
 }

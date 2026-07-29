@@ -1,6 +1,6 @@
 import axios from "axios";
 import { getIndustry } from "@/lib/industry/map";
-import { logUsage } from "@/lib/usage/log";
+import { logUsage, withinDailyBudget } from "@/lib/usage/log";
 import type {
   DiscoveryParams,
   DiscoveryProvider,
@@ -32,6 +32,9 @@ export async function geocodeZip(
   country: "US" | "GB" = "US",
 ): Promise<[number, number, number, number] | null> {
   const url = `${BASE}/v1/geocode/search`;
+  // No budget guard here: zip-only searches have no fallback geocoder, so
+  // throttling this call would fail the whole task instead of degrading
+  // gracefully. The Places call below is purely additive and is guarded.
   try {
     const res = await axios.get(url, {
       params: { postcode: zip, country: country.toLowerCase(), format: "json", apiKey: key() },
@@ -101,6 +104,7 @@ export const geoapifyProvider: DiscoveryProvider = {
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
     const categories = GEOAPIFY_CATEGORIES[p.industry];
     if (!categories) return []; // no category mapping — rely on Overpass
+    if (!(await withinDailyBudget("geoapify", "BUDGET_GEOAPIFY_DAILY"))) return [];
     if (!p.center || !p.radiusKm) {
       // Geoapify circle filter needs a center; skip if only a bbox was given.
       if (!p.bbox) return [];
