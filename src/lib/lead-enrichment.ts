@@ -3,6 +3,11 @@ import type { SocialProfiles } from "@/lib/audit/cheerio";
 import { getSql } from "@/lib/db";
 import { normalizeWebsite } from "@/lib/normalize";
 import { findEmail } from "@/lib/providers/hunter";
+import {
+  mailboxVerificationStatus,
+  verifyEmailMinimum,
+  type EmailVerificationStatus,
+} from "@/lib/contact/email-verification";
 
 export type LeadPriority = "critical" | "high" | "medium" | "low";
 export type EnrichmentStatus = "pending" | "processing" | "completed" | "failed";
@@ -23,6 +28,8 @@ export interface EnrichedLead extends BasicLead {
   owner_email?: string;
   owner_name?: string;
   owner_position?: string;
+  email_confidence?: number;
+  email_verification_status?: EmailVerificationStatus;
   page_speed_score?: number;
   page_speed_issues: string[];
   has_ssl?: boolean;
@@ -159,15 +166,21 @@ export async function enrichLead(
     website ? (existingAudit ?? runAudit(website)) : Promise.resolve(null),
     domain ? findEmail(domain) : Promise.resolve(null),
   ]);
+  const minimumEmail = hunter?.email ? await verifyEmailMinimum(hunter.email) : null;
+  const emailVerificationStatus = minimumEmail
+    ? mailboxVerificationStatus(hunter?.verificationStatus, minimumEmail)
+    : undefined;
 
   const techStack = audit ? techFromAudit(audit) : [];
   const cms = audit?.techStack && typeof audit.techStack.cms === "string" ? audit.techStack.cms : null;
   const partial: Partial<EnrichedLead> = {
     ...lead,
     website: website || undefined,
-    owner_email: hunter?.email ?? undefined,
+    owner_email: minimumEmail?.status === "invalid" ? undefined : minimumEmail?.email,
     owner_name: hunter?.name ?? undefined,
     owner_position: hunter?.position ?? undefined,
+    email_confidence: hunter?.confidence ?? undefined,
+    email_verification_status: emailVerificationStatus,
     page_speed_score: audit?.perfScore != null ? Math.round(audit.perfScore * 100) : undefined,
     page_speed_issues: audit ? pageSpeedIssues(audit) : [],
     has_ssl: website ? (audit?.hasHttps ?? false) : undefined,
@@ -182,6 +195,8 @@ export async function enrichLead(
     owner_email: partial.owner_email,
     owner_name: partial.owner_name,
     owner_position: partial.owner_position,
+    email_confidence: partial.email_confidence,
+    email_verification_status: partial.email_verification_status,
     page_speed_score: partial.page_speed_score,
     page_speed_issues: partial.page_speed_issues ?? [],
     has_ssl: partial.has_ssl,
@@ -218,6 +233,8 @@ function cachedLeadFromRow(row: Record<string, unknown>): EnrichedLead {
     owner_email: row.owner_email ? String(row.owner_email) : undefined,
     owner_name: row.owner_name ? String(row.owner_name) : undefined,
     owner_position: row.owner_position ? String(row.owner_position) : undefined,
+    email_confidence: row.email_confidence == null ? undefined : Number(row.email_confidence),
+    email_verification_status: (row.email_verification_status ?? "unverified") as EmailVerificationStatus,
     page_speed_score: row.page_speed_score == null ? undefined : Number(row.page_speed_score),
     page_speed_issues: Array.isArray(row.page_speed_issues) ? row.page_speed_issues.filter((v): v is string => typeof v === "string") : [],
     has_ssl: row.has_ssl == null ? undefined : Boolean(row.has_ssl),
@@ -275,6 +292,16 @@ export async function enrichLeadById(leadId: string, force = false): Promise<Enr
         owner_email = ${enriched.owner_email ?? null},
         owner_name = ${enriched.owner_name ?? null},
         owner_position = ${enriched.owner_position ?? null},
+        email_confidence = ${enriched.email_confidence ?? null},
+        email_verification_status = ${enriched.email_verification_status ?? "unverified"},
+        email_verification_source = ${enriched.email_verification_status ? "hunter+dns_mx" : null},
+        email_verified_at = ${enriched.email_verification_status === "verified" ? new Date() : null},
+        email_enrichment_status = CASE
+          WHEN ${enriched.email_verification_status ?? null} = 'invalid' THEN 'invalid'
+          WHEN ${Boolean(enriched.owner_email)} THEN 'completed'
+          ELSE email_enrichment_status
+        END,
+        email_enrichment_error = NULL,
         page_speed_score = ${enriched.page_speed_score ?? null},
         page_speed_issues = ${JSON.stringify(enriched.page_speed_issues)}::jsonb,
         has_ssl = ${enriched.has_ssl ?? null},

@@ -13,6 +13,7 @@ import { geoapifyProvider, geocodeZip } from "@/lib/providers/geoapify";
 import { overpassProvider } from "@/lib/providers/overpass";
 import type { DiscoveryParams, NormalizedLead } from "@/lib/providers/types";
 import { computeOpportunityScore, type OpportunityScoreResult } from "@/lib/scoring";
+import { resolveLeadTimeZone } from "@/lib/outreach/channel";
 import type { ScrapeTaskPayload } from "./service";
 
 export interface PreparedLead {
@@ -222,6 +223,7 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
     INSERT INTO leads (
       task_id, source, name, normalized_name, dedupe_key,
       phone, website, email, street, city, region, postal_code, address,
+      phone_e164, phone_timezone,
       category, source_url, keyword, location, country, is_active,
       latitude, longitude, opportunity_score, website_fit_score,
       ads_fit_score, contactability_score, opportunity_band,
@@ -231,7 +233,15 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
       ${taskId}, ${lead.raw.source}, ${lead.raw.business_name}, ${lead.normalizedName}, ${lead.dedupeKey},
       ${lead.normalizedPhone || null}, ${lead.normalizedWebsite || null}, ${lead.raw.email || null},
       ${lead.raw.address || null}, ${lead.raw.city || null}, ${lead.raw.state || null},
-      ${lead.normalizedZip || null}, ${lead.raw.address || null}, ${category || null},
+      ${lead.normalizedZip || null}, ${lead.raw.address || null},
+      ${lead.normalizedPhone || null}, ${resolveLeadTimeZone(
+        lead.raw.country,
+        lead.raw.state,
+        lead.raw.latitude ? Number(lead.raw.latitude) : null,
+        lead.raw.longitude ? Number(lead.raw.longitude) : null,
+        lead.raw.city,
+      )},
+      ${category || null},
       ${lead.raw.source === "openstreetmap" ? `https://www.openstreetmap.org/${lead.raw.source_id}` : null},
       ${lead.raw.industry}, ${[lead.raw.city, lead.raw.state].filter(Boolean).join(", ")},
       ${lead.raw.country}, true,
@@ -246,6 +256,8 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
     )
     ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
+      phone_e164 = COALESCE(NULLIF(EXCLUDED.phone_e164, ''), leads.phone_e164),
+      phone_timezone = COALESCE(EXCLUDED.phone_timezone, leads.phone_timezone),
       website = COALESCE(NULLIF(EXCLUDED.website, ''), leads.website),
       email = COALESCE(NULLIF(EXCLUDED.email, ''), leads.email),
       source_metadata = EXCLUDED.source_metadata,

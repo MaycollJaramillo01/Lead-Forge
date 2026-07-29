@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { discoverPublicEmail } from "@/lib/contact/email";
 import { getSql } from "@/lib/db";
+import { verifyEmailMinimum } from "@/lib/contact/email-verification";
 
 export const dynamic = "force-dynamic";
 
@@ -31,17 +32,34 @@ export async function POST(
 
   const result = await discoverPublicEmail(String(lead.website));
   let persisted = false;
+  let verificationStatus: "mx_valid" | "invalid" | null = null;
   if (result.email) {
+    const verification = await verifyEmailMinimum(result.email);
+    verificationStatus = verification.status;
     try {
       await sql`
         UPDATE leads
-        SET email = ${result.email}, email_source_url = ${result.sourceUrl}, updated_at = NOW()
+        SET email = ${verification.email},
+            email_source_url = ${result.sourceUrl},
+            email_verification_status = ${verification.status},
+            email_verification_source = 'public_website+dns_mx',
+            email_enrichment_status = ${verification.status === "invalid" ? "invalid" : "completed"},
+            email_enrichment_error = ${verification.reason},
+            updated_at = NOW()
         WHERE id = ${id}
       `;
-      persisted = true;
+      persisted = verification.status !== "invalid";
     } catch (error) {
       console.error("[email-enrichment] could not persist public email", error);
     }
+  } else {
+    await sql`
+      UPDATE leads
+      SET email_enrichment_status = 'not_found',
+          email_enrichment_error = 'public_website_no_email',
+          updated_at = NOW()
+      WHERE id = ${id}
+    `;
   }
 
   return NextResponse.json(
@@ -51,6 +69,7 @@ export async function POST(
       candidates: result.candidates,
       pagesScanned: result.pagesScanned.length,
       persisted,
+      verificationStatus,
       notice: result.email
         ? "Correo publicado por el negocio; confirma el contexto antes de contactar."
         : "No se encontró un correo publicado en las páginas revisadas.",

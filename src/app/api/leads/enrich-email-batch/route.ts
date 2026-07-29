@@ -1,0 +1,58 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { auth } from "@/auth";
+import { inngest } from "@/lib/inngest/client";
+import { rateLimit } from "@/lib/security/rate-limit";
+
+export const dynamic = "force-dynamic";
+
+const bodySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+
+export async function POST(request: Request) {
+  const session = await auth();
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const limited = await rateLimit(
+    `email-enrichment-batch:${session.user?.id ?? "anon"}`,
+    2,
+    60,
+  );
+  if (!limited.allowed) {
+    return NextResponse.json(
+      { error: "Ya se inició un batch recientemente. Revisa Inngest antes de repetirlo." },
+      { status: 429 },
+    );
+  }
+
+  const payload = await request.json().catch(() => ({}));
+  const parsed = bodySchema.safeParse(payload);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "validation", issues: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const result = await inngest.send({
+    name: "email/enrichment.batch.requested",
+    data: {
+      limit: parsed.data.limit,
+      requestedBy: session.user?.id,
+    },
+  });
+
+  return NextResponse.json(
+    {
+      accepted: true,
+      limit: parsed.data.limit,
+      eventIds: result.ids,
+      notice: "Batch encolado. Los leads no procesados por presupuesto quedan pendientes.",
+    },
+    {
+      status: 202,
+      headers: { "Cache-Control": "private, no-store, max-age=0" },
+    },
+  );
+}

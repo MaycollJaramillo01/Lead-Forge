@@ -8,6 +8,7 @@ import type { LeadPriority } from "@/lib/lead-enrichment";
 import { CallBriefPanel } from "./call-brief";
 import { ContactActions } from "./contact-actions";
 import { RunAnalysisButton } from "./run-analysis";
+import { isWithinCallingWindow, resolveLeadTimeZone, toE164 } from "@/lib/outreach/channel";
 
 export const dynamic = "force-dynamic";
 export default async function LeadDetail({
@@ -78,6 +79,21 @@ export default async function LeadDetail({
   const hasWebsite = Boolean(lead.website);
   const analysisPending = hasWebsite && pageSpeedScore == null && lead.has_ssl == null && auditData == null;
   const priority = ["critical", "high", "medium", "low"].includes(String(lead.priority)) ? lead.priority as LeadPriority : "low";
+  const phoneE164 = toE164(
+    lead.phone_e164 ? String(lead.phone_e164) : lead.phone ? String(lead.phone) : null,
+    lead.country ? String(lead.country) : null,
+  );
+  const phoneTimeZone =
+    (lead.phone_timezone ? String(lead.phone_timezone) : null) ||
+    resolveLeadTimeZone(
+      lead.country ? String(lead.country) : null,
+      lead.region ? String(lead.region) : null,
+      lead.latitude == null ? null : Number(lead.latitude),
+      lead.longitude == null ? null : Number(lead.longitude),
+      lead.city ? String(lead.city) : null,
+    );
+  const withinCallingWindow = isWithinCallingWindow(phoneTimeZone);
+  const callReady = Boolean(phoneE164 && phoneTimeZone && lead.dnc_status === "clear" && withinCallingWindow);
 
   return (
     <div className="space-y-7">
@@ -90,7 +106,8 @@ export default async function LeadDetail({
           <p className="mt-4 flex max-w-2xl items-start gap-2 text-sm leading-6 text-muted-foreground"><MapPin className="mt-1 h-4 w-4 shrink-0" strokeWidth={1.8} /> {address || "Dirección no disponible"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {lead.phone && <a href={`tel:${String(lead.phone)}`} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary"><Phone className="h-4 w-4" /> Llamar</a>}
+          {callReady && <a href={`tel:${phoneE164}`} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary"><Phone className="h-4 w-4" /> Llamar</a>}
+          {lead.phone && !callReady && <span title="Requiere E.164, zona horaria, DNC clear y horario local de 08:00 a 21:00" className="inline-flex min-h-11 cursor-not-allowed items-center gap-2 rounded-[0.7rem] bg-muted px-4 text-sm font-semibold text-muted-foreground"><Phone className="h-4 w-4" /> Llamada bloqueada</span>}
           {lead.website && <a href={String(lead.website)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold hover:border-primary/40"><ExternalLink className="h-4 w-4" /> Abrir sitio</a>}
         </div>
       </header>

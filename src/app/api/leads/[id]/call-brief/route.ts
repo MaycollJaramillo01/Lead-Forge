@@ -4,6 +4,11 @@ import { getSql } from "@/lib/db";
 import { generateCallBrief, type CallBriefInput } from "@/lib/outreach/call-brief";
 import { NemotronBudgetError, NemotronConfigError } from "@/lib/providers/nemotron";
 import { rateLimit } from "@/lib/security/rate-limit";
+import {
+  isWithinCallingWindow,
+  resolveLeadTimeZone,
+  toE164,
+} from "@/lib/outreach/channel";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +28,11 @@ export async function POST(
   const { id } = await params;
   const sql = getSql();
   const rows = await sql`
-    SELECT name, category, city, region, website,
+    SELECT name, category, city, region, latitude, longitude, website,
+           phone, phone_e164, phone_timezone, country, dnc_status,
            opportunity_score, opportunity_band, recommended_service,
-           score_breakdown, pain_signals, page_speed_score, has_ssl,
+           score_breakdown, pain_score, pain_signals, page_speed_score,
+           page_speed_issues, has_ssl,
            audit_data, rating, reviews_count
     FROM leads
     WHERE id = ${id}
@@ -54,6 +61,43 @@ export async function POST(
   const extraSignals = Array.isArray(lead.pain_signals)
     ? lead.pain_signals.filter((item: unknown): item is string => typeof item === "string")
     : [];
+  const pageSpeedIssues = Array.isArray(lead.page_speed_issues)
+    ? lead.page_speed_issues.filter((item: unknown): item is string => typeof item === "string")
+    : [];
+  const phoneE164 = toE164(
+    lead.phone_e164 ? String(lead.phone_e164) : lead.phone ? String(lead.phone) : null,
+    lead.country ? String(lead.country) : null,
+  );
+  const timeZone =
+    (lead.phone_timezone ? String(lead.phone_timezone) : null) ||
+    resolveLeadTimeZone(
+      lead.country ? String(lead.country) : null,
+      lead.region ? String(lead.region) : null,
+      lead.latitude == null ? null : Number(lead.latitude),
+      lead.longitude == null ? null : Number(lead.longitude),
+      lead.city ? String(lead.city) : null,
+    );
+  const withinCallingWindow = isWithinCallingWindow(timeZone);
+  const callReadiness = {
+    phoneE164,
+    timeZone,
+    dncStatus: String(lead.dnc_status ?? "not_checked"),
+    withinCallingWindow,
+    ready:
+      Boolean(phoneE164) &&
+      Boolean(timeZone) &&
+      lead.dnc_status === "clear" &&
+      withinCallingWindow,
+  };
+  if (!phoneE164 || !timeZone || lead.dnc_status !== "clear") {
+    return NextResponse.json(
+      {
+        error: "El lead no está listo para llamada: requiere teléfono E.164, zona horaria y depuración DNC en estado clear.",
+        callReadiness,
+      },
+      { status: 409 },
+    );
+  }
 
   const input: CallBriefInput = {
     name: String(lead.name),
@@ -69,6 +113,8 @@ export async function POST(
     recommendedService,
     opportunityScore: lead.opportunity_score != null ? Number(lead.opportunity_score) : null,
     opportunityBand: lead.opportunity_band ? String(lead.opportunity_band) : null,
+    painScore: lead.pain_score != null ? Number(lead.pain_score) : null,
+    pageSpeedIssues,
     rating: lead.rating != null ? Number(lead.rating) : null,
     reviewsCount: lead.reviews_count != null ? Number(lead.reviews_count) : null,
     extraSignals,
@@ -81,6 +127,7 @@ export async function POST(
         brief,
         raw: brief ? null : raw,
         notice: "Guion generado con IA a partir de las señales del lead. Revísalo antes de llamar.",
+        callReadiness,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );

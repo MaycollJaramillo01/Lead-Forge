@@ -25,9 +25,9 @@ jobs:
         run: npx prisma generate
       - name: Typecheck
         run: npm run typecheck
+      - name: Lint
+        run: npm run lint
       - name: Tests
         run: npm test
       - name: Build
         run: npm run build
-      # NOTE: ESLint is not configured in this repo yet. Add a flat config
-      # (eslint + @next/eslint-plugin-next) and re-enable a lint step here.

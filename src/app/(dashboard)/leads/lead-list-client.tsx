@@ -15,7 +15,10 @@ export interface LeadListItem {
   postal_code: string | null;
   website: string | null;
   phone: string | null;
+  phone_e164: string | null;
   owner_email: string | null;
+  email_verification_status: "unverified" | "mx_valid" | "verified" | "risky" | "invalid";
+  dnc_status: "not_checked" | "clear" | "matched" | "error";
   rating: number | null;
   reviews_count: number | null;
   page_speed_score: number | null;
@@ -39,7 +42,7 @@ function DigitalIndicators({ lead }: { lead: LeadListItem }) {
     { label: lead.website ? "Web disponible" : "Sin web", ok: Boolean(lead.website), icon: Globe2 },
     { label: lead.has_ssl == null ? "SSL sin revisar" : lead.has_ssl ? "SSL activo" : "Sin SSL", ok: lead.has_ssl === true, icon: Lock },
     { label: lead.page_speed_score == null ? "Velocidad sin medir" : `Velocidad ${lead.page_speed_score}/100`, ok: (lead.page_speed_score ?? 0) >= 70, icon: Gauge },
-    { label: lead.owner_email ? "Email encontrado" : "Sin email directo", ok: Boolean(lead.owner_email), icon: Mail },
+    { label: lead.email_verification_status === "verified" ? "Email verificado" : lead.owner_email ? `Email ${lead.email_verification_status}` : "Sin email directo", ok: lead.email_verification_status === "verified", icon: Mail },
   ];
   return (
     <div className="flex flex-wrap gap-1.5">

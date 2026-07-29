@@ -45,6 +45,19 @@ describe("buildCallBriefPrompt", () => {
     });
     expect(user.content).toContain("Google Ads");
   });
+
+  it("puts real pain and PageSpeed evidence into the generated prompt", () => {
+    const [, user] = buildCallBriefPrompt({
+      name: "HVAC Pro",
+      hasWebsite: true,
+      painScore: 82,
+      pageSpeedScore: 42,
+      pageSpeedIssues: ["LCP alto (4.2 s)", "TBT alto (640 ms)"],
+    });
+    expect(user.content).toContain("Pain score observado: 82/100");
+    expect(user.content).toContain("LCP alto (4.2 s)");
+    expect(user.content).toContain("TBT alto (640 ms)");
+  });
 });
 
 describe("parseCallBrief", () => {

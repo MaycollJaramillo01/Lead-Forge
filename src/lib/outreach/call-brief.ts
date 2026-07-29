@@ -19,6 +19,8 @@ export interface CallBriefInput {
   recommendedService?: string | null; // "website" | "ads"
   opportunityScore?: number | null;
   opportunityBand?: string | null;
+  painScore?: number | null;
+  pageSpeedIssues?: string[];
   rating?: number | null;
   reviewsCount?: number | null;
   /** Extra human-readable signals already stored on the lead (pain_signals). */
@@ -79,6 +81,13 @@ export function buildNeedSignals(input: CallBriefInput): string[] {
     );
   }
 
+  for (const issue of input.pageSpeedIssues ?? []) {
+    const clean = issue.trim();
+    if (clean && !signals.some((signal) => signal.toLowerCase().includes(clean.toLowerCase()))) {
+      signals.push(`Problema de rendimiento observado: ${clean}.`);
+    }
+  }
+
   for (const extra of input.extraSignals ?? []) {
     const clean = extra.trim();
     if (clean && !signals.some((s) => s.toLowerCase().includes(clean.toLowerCase()))) {
@@ -102,6 +111,7 @@ export function buildCallBriefPrompt(input: CallBriefInput): ChatMessage[] {
     "Eres un coach de ventas B2B para una agencia digital que vende sitios web y campañas de Google Ads a PyMEs locales.",
     "Preparas al vendedor ANTES de una llamada telefónica en frío: le das contexto claro de la necesidad digital detectada y cómo conducir la conversación.",
     "Reglas: escribe en español neutro; sé concreto, honesto y para nada agresivo; básate SOLO en las señales provistas y NO inventes métricas, cifras ni hechos; nunca prometas resultados garantizados.",
+    "La apertura, al menos una respuesta a objeciones y el cierre deben conectar con una señal observada; no basta con insertar el nombre del negocio en una plantilla.",
     "Responde ÚNICAMENTE con un objeto JSON válido, sin markdown y sin ```, con esta forma exacta:",
     '{"summary": string, "opener": string, "needContext": string[], "valuePitch": string, "objections": [{"objection": string, "response": string}], "closing": string}',
     "summary: una frase sobre quién es el negocio y la oportunidad central. opener: cómo abrir la llamada de forma natural y humana. needContext: 2 a 4 puntos del problema digital y por qué le cuesta clientes. valuePitch: la propuesta concreta orientada al servicio recomendado. objections: 2 o 3 objeciones probables, cada una con su respuesta breve. closing: el siguiente paso sugerido para cerrar la llamada.",
@@ -115,6 +125,7 @@ export function buildCallBriefPrompt(input: CallBriefInput): ChatMessage[] {
     input.opportunityBand
       ? `Prioridad comercial: ${input.opportunityBand} (score ${input.opportunityScore ?? 0}/100)`
       : null,
+    input.painScore != null ? `Pain score observado: ${input.painScore}/100` : null,
     `Servicio recomendado: ${serviceFocus}`,
     "",
     "Señales de necesidad detectadas:",

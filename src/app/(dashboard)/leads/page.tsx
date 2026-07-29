@@ -46,6 +46,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const location = one(sp.location);
   const service = one(sp.service);
   const task = one(sp.task);
+  const channel = ["email", "call", "both", "none"].includes(one(sp.channel) ?? "")
+    ? one(sp.channel)!
+    : "all";
   const minPainScore = Math.max(0, Math.min(100, Number(one(sp.minPainScore) ?? 0)));
   const maxPageSpeed = one(sp.maxPageSpeed);
   const priorities = (Array.isArray(sp.priority) ? sp.priority : one(sp.priority)?.split(",") ?? [])
@@ -63,6 +66,12 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   if (one(sp.hasSsl) === "false") conditions.push(`l.has_ssl = false`);
   if (maxPageSpeed) { conditions.push(`l.page_speed_score <= $${idx++}`); values.push(Number(maxPageSpeed)); }
   if (service) { conditions.push(`l.recommended_service = $${idx++}`); values.push(service); }
+  const emailReady = `(NULLIF(COALESCE(l.owner_email, l.email), '') IS NOT NULL AND l.email_verification_status = 'verified')`;
+  const callContactable = `(l.phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')`;
+  if (channel === "email") conditions.push(`(${emailReady} AND NOT ${callContactable})`);
+  if (channel === "call") conditions.push(`(${callContactable} AND NOT ${emailReady})`);
+  if (channel === "both") conditions.push(`(${emailReady} AND ${callContactable})`);
+  if (channel === "none") conditions.push(`(NOT ${emailReady} AND NOT ${callContactable})`);
   if (task && /^[0-9a-f-]{36}$/i.test(task)) {
     taskJoin = `JOIN task_leads selected_tl ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${idx++}`;
     values.push(task);
@@ -82,7 +91,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const [leadRows, statsRows, categories, services, tasks] = await Promise.all([
     db(`
       SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
-             l.website, ${phoneSelect} AS phone, l.owner_email, l.rating, l.reviews_count,
+             l.website, ${phoneSelect} AS phone, l.phone_e164, l.owner_email,
+             l.email_verification_status, l.dnc_status, l.rating, l.reviews_count,
              l.page_speed_score, l.has_ssl, l.tech_stack, l.pain_score, l.pain_signals,
              l.recommended_service, l.priority, l.enrichment_status
       FROM leads l ${taskJoin} ${where}
@@ -109,7 +119,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     postal_code: row.postal_code ? String(row.postal_code) : null,
     website: row.website ? String(row.website) : null,
     phone: row.phone ? String(row.phone) : null,
+    phone_e164: row.phone_e164 ? String(row.phone_e164) : null,
     owner_email: row.owner_email ? String(row.owner_email) : null,
+    email_verification_status: String(row.email_verification_status ?? "unverified") as LeadListItem["email_verification_status"],
+    dnc_status: String(row.dnc_status ?? "not_checked") as LeadListItem["dnc_status"],
     rating: row.rating == null ? null : Number(row.rating),
     reviews_count: row.reviews_count == null ? null : Number(row.reviews_count),
     page_speed_score: row.page_speed_score == null ? null : Number(row.page_speed_score),
@@ -157,6 +170,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <Field label="Pain score mínimo"><input type="range" name="minPainScore" min="0" max="100" step="10" defaultValue={minPainScore} className="h-11 w-full accent-[hsl(var(--primary))]" /><span className="text-xs text-muted-foreground">Seleccionado: {minPainScore}/100</span></Field>
             <Field label="Velocidad web"><select name="maxPageSpeed" defaultValue={maxPageSpeed ?? ""} className="filter-control"><option value="">Cualquier velocidad</option><option value="70">Lenta · 70 o menos</option><option value="50">Muy lenta · 50 o menos</option></select></Field>
             <Field label="Servicio recomendado"><select name="service" defaultValue={service ?? ""} className="filter-control"><option value="">Todos</option>{services.map((item) => <option key={String(item.recommended_service)} value={String(item.recommended_service)}>{String(item.recommended_service)}</option>)}</select></Field>
+            <Field label="Canal listo"><select name="channel" defaultValue={channel} className="filter-control"><option value="all">Todos</option><option value="email">Solo email</option><option value="call">Solo llamada</option><option value="both">Ambos canales</option><option value="none">Sin canal listo</option></select></Field>
             <Field label="Búsqueda de origen"><select name="task" defaultValue={task ?? ""} className="filter-control"><option value="">Todas</option>{tasks.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.keyword)} — {String(item.location)}</option>)}</select></Field>
           </div>
           <fieldset><legend className="text-xs font-semibold text-muted-foreground">Prioridad</legend><div className="mt-2 flex flex-wrap gap-2">{(["critical", "high", "medium", "low"] as LeadPriority[]).map((priority) => <label key={priority} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[0.65rem] border border-border bg-background/60 px-3 text-sm"><input type="checkbox" name="priority" value={priority} defaultChecked={priorities.includes(priority)} className="h-4 w-4 accent-[hsl(var(--primary))]" /> {priority === "critical" ? "Crítica" : priority === "high" ? "Alta" : priority === "medium" ? "Media" : "Baja"}</label>)}</div></fieldset>

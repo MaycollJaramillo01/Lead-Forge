@@ -48,6 +48,24 @@ export async function GET(req: Request) {
   if (query.hasSsl != null) { conditions.push(`l.has_ssl = $${index++}`); values.push(query.hasSsl); }
   if (query.maxPageSpeed != null) { conditions.push(`l.page_speed_score <= $${index++}`); values.push(query.maxPageSpeed); }
   if (query.enrichmentStatus) { conditions.push(`l.enrichment_status = $${index++}`); values.push(query.enrichmentStatus); }
+  if (query.emailVerificationStatus) {
+    conditions.push(`l.email_verification_status = $${index++}`);
+    values.push(query.emailVerificationStatus);
+  }
+  if (query.dncStatus) {
+    conditions.push(`l.dnc_status = $${index++}`);
+    values.push(query.dncStatus);
+  }
+  if (query.outreachStatus) {
+    conditions.push(`l.outreach_status = $${index++}`);
+    values.push(query.outreachStatus);
+  }
+  const emailReady = `(NULLIF(COALESCE(l.owner_email, l.email), '') IS NOT NULL AND l.email_verification_status = 'verified')`;
+  const callContactable = `(l.phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')`;
+  if (query.channel === "email") conditions.push(`(${emailReady} AND NOT ${callContactable})`);
+  if (query.channel === "call") conditions.push(`(${callContactable} AND NOT ${emailReady})`);
+  if (query.channel === "both") conditions.push(`(${emailReady} AND ${callContactable})`);
+  if (query.channel === "none") conditions.push(`(NOT ${emailReady} AND NOT ${callContactable})`);
   if (query.service) {
     conditions.push(`(l.recommended_service = $${index} OR l.score_breakdown->>'recommended_service' = $${index++})`);
     values.push(query.service);
@@ -80,9 +98,13 @@ export async function GET(req: Request) {
            l.opportunity_score, l.website_fit_score, l.ads_fit_score,
            l.contactability_score, l.opportunity_band,
            l.rating, l.reviews_count, l.owner_email, l.owner_name, l.owner_position,
+           l.email_confidence, l.email_verification_status, l.email_verification_source,
+           l.email_enrichment_status, l.phone_e164, l.phone_timezone,
+           l.dnc_status, l.dnc_checked_at, l.dnc_source,
            l.page_speed_score, l.page_speed_issues, l.has_ssl, l.tech_stack, l.has_cms,
            l.social_profiles, l.pain_score, l.pain_signals, l.recommended_service,
            l.priority, l.enriched_at, l.enrichment_status,
+           l.outreach_status, l.outreach_channel, l.outreach_batch_id,
            ${createdAtSelect} AS created_at
     FROM leads l ${taskJoin}
     WHERE ${conditions.join(" AND ")}
