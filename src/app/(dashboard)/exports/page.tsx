@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { EmailBatchButton } from "./email-batch-button";
+import { SmartleadExportButton } from "./smartlead-export-button";
 
 const exportCards = [
   {
@@ -42,6 +43,15 @@ export default function ExportsPage() {
         <div className="mt-6 flex flex-wrap items-center gap-5">
           <EmailBatchButton />
           <p className="flex items-center gap-2 text-xs text-white/60"><Check className="h-4 w-4 text-[#b8d49d]" /> Límite máximo por ejecución: 500</p>
+        </div>
+      </section>
+
+      <section className="rounded-[1.25rem] bg-[#1f2137] p-6 text-white sm:p-8">
+        <p className="text-xs font-semibold tracking-[0.1em] text-[#c9d2ff]">SINCRONIZACION SMARTLEAD</p>
+        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Push seguro por lotes con deduplicación.</h2>
+        <p className="mt-4 max-w-2xl text-sm leading-6 text-white/60">Solo encola leads con email y no sincronizados previamente. Al confirmar respuesta HTTP 200/201, se marcan como sincronizados para evitar duplicados.</p>
+        <div className="mt-6 max-w-md">
+          <SmartleadExportButton />
         </div>
       </section>
 
