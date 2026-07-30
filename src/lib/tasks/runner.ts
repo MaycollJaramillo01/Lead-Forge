@@ -9,11 +9,12 @@ import {
   normalizeWebsite,
   normalizeZip,
 } from "@/lib/normalize";
-import { geoapifyProvider, geocodeZip } from "@/lib/providers/geoapify";
+import { geoapifyProvider, geocodeCity, geocodeZip } from "@/lib/providers/geoapify";
 import { overpassProvider } from "@/lib/providers/overpass";
 import type { DiscoveryParams, NormalizedLead } from "@/lib/providers/types";
 import { computeOpportunityScore, type OpportunityScoreResult } from "@/lib/scoring";
 import { resolveLeadTimeZone } from "@/lib/outreach/channel";
+import { withinDailyBudget } from "@/lib/usage/log";
 import type { ScrapeTaskPayload } from "./service";
 
 export interface PreparedLead {
@@ -154,9 +155,23 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
     params.bbox = bbox;
   }
 
+  // Overpass resolves a bare city by administrative-boundary name (precise,
+  // avoids homonym cities) and must keep using `params` untouched. Geoapify
+  // has no such lookup, so give it its own resolved bbox — otherwise every
+  // city-based task (the entire automated pipeline: daily niche, sweeps,
+  // stress tests) never reaches Geoapify at all, regardless of budget/key.
+  let geoapifyParams = params;
+  if (
+    !params.bbox && !params.center && input.city && process.env.GEOAPIFY_API_KEY &&
+    (await withinDailyBudget("geoapify", "BUDGET_GEOAPIFY_DAILY"))
+  ) {
+    const cityBbox = await geocodeCity(input.city, input.state, input.country ?? "US");
+    if (cityBbox) geoapifyParams = { ...params, bbox: cityBbox };
+  }
+
   const requests: Array<Promise<NormalizedLead[]>> = [overpassProvider.discover(params)];
-  if (process.env.GEOAPIFY_API_KEY && (params.bbox || params.center)) {
-    requests.push(geoapifyProvider.discover(params));
+  if (process.env.GEOAPIFY_API_KEY && (geoapifyParams.bbox || geoapifyParams.center)) {
+    requests.push(geoapifyProvider.discover(geoapifyParams));
   }
   const settled = await Promise.allSettled(requests);
   const successful = settled

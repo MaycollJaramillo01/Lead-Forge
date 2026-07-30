@@ -59,6 +59,51 @@ export async function geocodeZip(
   }
 }
 
+/**
+ * City/state name → bounding box, via Geoapify's geocoder. Exists so
+ * city-based discovery tasks (the daily niche cron, sweeps, stress tests —
+ * the entire automated pipeline) can also reach Geoapify Places, which
+ * otherwise only fires for zip/bbox/center tasks and never runs in practice.
+ * Callers should NOT feed this bbox back into Overpass: Overpass resolves the
+ * same city by administrative-boundary name, which is more precise than a
+ * rectangle and avoids homonym-city collisions.
+ */
+export async function geocodeCity(
+  city: string,
+  state: string | undefined,
+  country: "US" | "GB" = "US",
+): Promise<[number, number, number, number] | null> {
+  const url = `${BASE}/v1/geocode/search`;
+  try {
+    const res = await axios.get(url, {
+      params: {
+        text: [city, state, country].filter(Boolean).join(", "),
+        type: "city",
+        format: "json",
+        apiKey: key(),
+      },
+      timeout: 20_000,
+    });
+    await logUsage({ provider: "geoapify", endpoint: "geocode_city", httpStatus: res.status });
+    const r = res.data?.results?.[0];
+    const b = r?.bbox;
+    if (b && b.lon1 != null) {
+      return [b.lat1, b.lon1, b.lat2, b.lon2];
+    }
+    if (r?.lat != null) {
+      // No bbox returned: synthesize a box around the centroid. A city
+      // covers more ground than a zip, so use a wider default than geocodeZip.
+      const d = 0.15;
+      return [r.lat - d, r.lon - d, r.lat + d, r.lon + d];
+    }
+    return null;
+  } catch (err) {
+    const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
+    await logUsage({ provider: "geoapify", endpoint: "geocode_city", httpStatus: status });
+    return null; // best-effort: Geoapify staying unreachable for this task is not fatal
+  }
+}
+
 interface GeoapifyFeature {
   properties: Record<string, unknown>;
 }
