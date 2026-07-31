@@ -1,12 +1,12 @@
 import { executeScrapeTask } from "@/lib/tasks/runner";
 import { inngest } from "../client";
 
-// Raised from a hardcoded 2 now that daily coverage fans out to dozens of
-// tasks (see runDailyNiche). Keep this below what the public Overpass
-// endpoints can absorb until Fase 2 (self-hosted Overpass) lands — going much
-// higher against shared fair-use instances just trades queue latency for a
-// higher failure rate.
-const CONCURRENCY = Math.max(1, Number(process.env.SCRAPE_TASK_CONCURRENCY ?? "6"));
+// Capped at 5: the Inngest plan's concurrency ceiling. Going over this makes
+// the ENTIRE app fail to sync with Inngest Cloud (all-or-nothing validation),
+// silently breaking every function including unrelated ones like the
+// Smartlead export job — not just this one. Raise only alongside a plan
+// upgrade, and re-sync (curl -X PUT https://<domain>/api/inngest) to confirm.
+const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.SCRAPE_TASK_CONCURRENCY ?? "5")));
 
 export const runScrapeTask = inngest.createFunction(
   {
