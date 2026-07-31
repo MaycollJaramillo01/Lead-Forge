@@ -9,23 +9,19 @@ const SCHEDULED_BATCH_SIZE = Math.max(
 export const runEmailEnrichmentBatch = inngest.createFunction(
   {
     id: "run-email-enrichment-batch",
-    name: "Run email enrichment batch",
+    name: "Run email enrichment",
     concurrency: { limit: 1 },
     retries: 2,
   },
-  { event: "email/enrichment.batch.requested" },
-  async ({ event, step }) =>
-    step.run("claim-enrich-verify-email-leads", () => processBatch(event.data.limit)),
-);
+  [
+    { event: "email/enrichment.batch.requested" },
+    { cron: "15 5 * * *" },
+  ],
+  async ({ event, step }) => {
+    const limit = event?.name === "email/enrichment.batch.requested"
+      ? event.data.limit
+      : SCHEDULED_BATCH_SIZE;
 
-export const runScheduledEmailEnrichment = inngest.createFunction(
-  {
-    id: "run-scheduled-email-enrichment",
-    name: "Run scheduled email enrichment",
-    concurrency: { limit: 1 },
-    retries: 2,
+    return step.run("claim-enrich-verify-email-leads", () => processBatch(limit));
   },
-  { cron: "15 5 * * *" },
-  async ({ step }) =>
-    step.run("claim-enrich-verify-email-leads", () => processBatch(SCHEDULED_BATCH_SIZE)),
 );
