@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { listSmartleadCampaigns } from "@/lib/smartlead";
+import { countSmartleadPending } from "@/lib/smartlead-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -8,16 +9,20 @@ export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const result = await listSmartleadCampaigns();
+  const [result, pendingLeads] = await Promise.all([
+    listSmartleadCampaigns(),
+    countSmartleadPending(),
+  ]);
+
   if (!result.ok) {
     return NextResponse.json(
-      { error: result.error },
+      { error: result.error, pendingLeads },
       { status: result.status, headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   }
 
   return NextResponse.json(
-    { campaigns: result.campaigns },
+    { campaigns: result.campaigns, pendingLeads },
     { headers: { "Cache-Control": "no-store, max-age=0" } },
   );
 }

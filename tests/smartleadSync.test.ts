@@ -8,7 +8,7 @@ const { sql, pushLeadsToSmartlead } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
 vi.mock("@/lib/smartlead", () => ({ pushLeadsToSmartlead }));
 
-import { runSmartleadSyncBatch } from "@/lib/smartlead-sync";
+import { countSmartleadPending, runSmartleadSyncBatch } from "@/lib/smartlead-sync";
 
 const pendingRow = {
   id: "221400",
@@ -109,6 +109,21 @@ describe("runSmartleadSyncBatch", () => {
 
     expect(summary).toEqual({ selected: 0, processed: 0, status: 200, syncResult: expect.any(Object) });
     expect(pushLeadsToSmartlead).toHaveBeenCalledWith({ campaignId: "3742871", leads: [] });
+    expect(sql).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("countSmartleadPending", () => {
+  beforeEach(() => {
+    sql.mockReset();
+  });
+
+  it("returns the pending count from the query", async () => {
+    sql.mockResolvedValueOnce([{ c: 362 }]);
+
+    const count = await countSmartleadPending();
+
+    expect(count).toBe(362);
     expect(sql).toHaveBeenCalledTimes(1);
   });
 });

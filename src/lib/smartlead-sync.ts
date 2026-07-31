@@ -71,6 +71,17 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
   }));
 }
 
+export async function countSmartleadPending(): Promise<number> {
+  const sql = getSql();
+  const rows = await sql`
+    SELECT COUNT(*)::int AS c
+    FROM leads l
+    WHERE NULLIF(TRIM(l.email), '') IS NOT NULL
+      AND (l.synced_to_smartlead = false OR l.synced_to_smartlead IS NULL)
+  `;
+  return Number((rows as Array<Record<string, unknown>>)[0]?.c ?? 0);
+}
+
 export async function markSmartleadSynced(ids: string[]): Promise<number> {
   if (!ids.length) return 0;
   const sql = getSql();
