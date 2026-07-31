@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { listSmartleadCampaigns, pushLeadsToSmartlead } from "@/lib/smartlead";
+
+const baseLead = {
+  id: "1",
+  email: "owner@example.com",
+  ownerName: "Jane Doe",
+  companyName: "Acme Roofing",
+  website: "https://acme.example",
+  phone: "+19726274828",
+  city: "Plano",
+  region: "TX",
+  postalCode: "75093",
+  country: "US",
+  linkedin: "https://linkedin.com/company/acme-roofing",
+  painScore: 82,
+  recommendedService: "email",
+};
+
+describe("pushLeadsToSmartlead", () => {
+  beforeEach(() => {
+    vi.stubEnv("SMARTLEAD_API_KEY", "test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("fails cleanly when SMARTLEAD_API_KEY is not configured", async () => {
+    vi.stubEnv("SMARTLEAD_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result).toEqual({
+      ok: false,
+      status: 500,
+      processedIds: [],
+      error: "SMARTLEAD_API_KEY is not configured",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a blank campaignId without calling the API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "  ", leads: [baseLead] });
+
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ status: 400, error: "campaignId is required" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("short-circuits on an empty batch without calling the API", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [] });
+
+    expect(result).toEqual({
+      ok: true,
+      status: 200,
+      processedIds: [],
+      response: { accepted: true, reason: "empty_batch" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("posts the campaign endpoint with a mapped lead_list and marks leads processed on 200", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, upload_count: 1 }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(
+      "https://server.smartlead.ai/api/v1/campaigns/3742871/leads?api_key=test-key",
+    );
+    expect(init.method).toBe("POST");
+    const body = JSON.parse(init.body as string);
+    expect(body.lead_list).toEqual([
+      {
+        email: "owner@example.com",
+        first_name: "Jane",
+        last_name: "Doe",
+        company_name: "Acme Roofing",
+        phone_number: "+19726274828",
+        website: "https://acme.example",
+        location: "Plano, TX, 75093",
+        linkedin_profile: "https://linkedin.com/company/acme-roofing",
+        custom_fields: { pain_score: 82, recommended_service: "email" },
+      },
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.status).toBe(200);
+      expect(result.processedIds).toEqual(["1"]);
+    }
+  });
+
+  it("falls back to website, then Unknown, when company_name is missing", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ status: 201, text: async () => "" });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await pushLeadsToSmartlead({
+      campaignId: "3742871",
+      leads: [{ ...baseLead, companyName: null }],
+    });
+    let body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+    expect(body.lead_list[0].company_name).toBe("https://acme.example");
+
+    fetchMock.mockClear();
+    await pushLeadsToSmartlead({
+      campaignId: "3742871",
+      leads: [{ ...baseLead, companyName: null, website: null }],
+    });
+    body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+    expect(body.lead_list[0].company_name).toBe("Unknown");
+  });
+
+  it("defaults phone/website/linkedin to empty strings and falls back location to country", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ status: 200, text: async () => "" });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await pushLeadsToSmartlead({
+      campaignId: "3742871",
+      leads: [
+        {
+          id: "2",
+          email: "bare@example.com",
+          companyName: "Bare Co",
+          country: "US",
+        },
+      ],
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+    expect(body.lead_list[0]).toMatchObject({
+      phone_number: "",
+      website: "",
+      location: "US",
+      linkedin_profile: "",
+    });
+  });
+
+  it("does not mark leads processed when Smartlead rejects the API key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 401,
+      text: async () => JSON.stringify({ message: "Invalid API Key" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: 401,
+      processedIds: [],
+      error: "Smartlead request failed with HTTP 401",
+      response: { message: "Invalid API Key" },
+    });
+  });
+});
+
+describe("listSmartleadCampaigns", () => {
+  beforeEach(() => {
+    vi.stubEnv("SMARTLEAD_API_KEY", "test-key");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("fails cleanly when SMARTLEAD_API_KEY is not configured", async () => {
+    vi.stubEnv("SMARTLEAD_API_KEY", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await listSmartleadCampaigns();
+
+    expect(result).toEqual({ ok: false, status: 500, error: "SMARTLEAD_API_KEY is not configured" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("maps the campaigns list on success", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () =>
+        JSON.stringify([
+          { id: 3742871, name: "Campaña Prueba LeadForge", status: "DRAFTED" },
+          { id: 99, status: "ACTIVE" },
+        ]),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await listSmartleadCampaigns();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://server.smartlead.ai/api/v1/campaigns?api_key=test-key",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      campaigns: [
+        { id: "3742871", name: "Campaña Prueba LeadForge", status: "DRAFTED" },
+        { id: "99", name: "Campaign 99", status: "ACTIVE" },
+      ],
+    });
+  });
+
+  it("surfaces an invalid API key as a failure instead of throwing", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 401,
+      text: async () => JSON.stringify({ message: "Invalid API Key" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await listSmartleadCampaigns();
+
+    expect(result).toEqual({
+      ok: false,
+      status: 401,
+      error: "Smartlead request failed with HTTP 401",
+    });
+  });
+});

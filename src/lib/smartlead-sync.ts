@@ -11,6 +11,12 @@ export interface PendingSmartleadLead {
   ownerName: string | null;
   companyName: string | null;
   website: string | null;
+  phone: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  country: string | null;
+  linkedin: string | null;
   painScore: number;
   recommendedService: string | null;
 }
@@ -31,6 +37,12 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
            l.owner_name,
            l.name AS company_name,
            l.website,
+           COALESCE(l.phone_e164, l.phone) AS phone,
+           l.city,
+           l.region,
+           l.postal_code,
+           l.country,
+           l.social_profiles->>'linkedin' AS linkedin,
            l.pain_score,
            l.recommended_service
     FROM leads l
@@ -46,6 +58,12 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
     ownerName: row.owner_name ? String(row.owner_name) : null,
     companyName: row.company_name ? String(row.company_name) : null,
     website: row.website ? String(row.website) : null,
+    phone: row.phone ? String(row.phone) : null,
+    city: row.city ? String(row.city) : null,
+    region: row.region ? String(row.region) : null,
+    postalCode: row.postal_code ? String(row.postal_code) : null,
+    country: row.country ? String(row.country) : null,
+    linkedin: row.linkedin ? String(row.linkedin) : null,
     painScore: Number(row.pain_score ?? 0),
     recommendedService: row.recommended_service
       ? String(row.recommended_service)
@@ -79,6 +97,12 @@ export async function runSmartleadSyncBatch(input: {
     ownerName: lead.ownerName,
     companyName: lead.companyName,
     website: lead.website,
+    phone: lead.phone,
+    city: lead.city,
+    region: lead.region,
+    postalCode: lead.postalCode,
+    country: lead.country,
+    linkedin: lead.linkedin,
     painScore: lead.painScore,
     recommendedService: lead.recommendedService,
   }));

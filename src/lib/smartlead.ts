@@ -4,6 +4,12 @@ export interface SmartleadLeadInput {
   ownerName?: string | null;
   companyName?: string | null;
   website?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
+  linkedin?: string | null;
   painScore?: number | null;
   recommendedService?: string | null;
 }
@@ -30,6 +36,65 @@ export interface SmartleadSyncFailure {
 
 export type SmartleadSyncResult = SmartleadSyncSuccess | SmartleadSyncFailure;
 
+export interface SmartleadCampaignSummary {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface ListCampaignsSuccess {
+  ok: true;
+  campaigns: SmartleadCampaignSummary[];
+}
+
+export interface ListCampaignsFailure {
+  ok: false;
+  status: number;
+  error: string;
+}
+
+export type ListCampaignsResult = ListCampaignsSuccess | ListCampaignsFailure;
+
+export async function listSmartleadCampaigns(): Promise<ListCampaignsResult> {
+  const apiKey = process.env.SMARTLEAD_API_KEY?.trim();
+  if (!apiKey) {
+    return { ok: false, status: 500, error: "SMARTLEAD_API_KEY is not configured" };
+  }
+
+  const response = await fetch(
+    `https://server.smartlead.ai/api/v1/campaigns?api_key=${encodeURIComponent(apiKey)}`,
+    { method: "GET", headers: { Accept: "application/json" } },
+  );
+
+  const rawBody = await response.text();
+  if (response.status !== 200) {
+    return {
+      ok: false,
+      status: response.status,
+      error: `Smartlead request failed with HTTP ${response.status}`,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = rawBody ? JSON.parse(rawBody) : [];
+  } catch {
+    return { ok: false, status: 502, error: "Smartlead returned an unparseable response" };
+  }
+
+  if (!Array.isArray(parsed)) {
+    return { ok: false, status: 502, error: "Smartlead returned an unexpected response shape" };
+  }
+
+  const campaigns = (parsed as Array<Record<string, unknown>>).map((row) => ({
+    id: String(row.id),
+    name: row.name ? String(row.name) : `Campaign ${String(row.id)}`,
+    status: row.status ? String(row.status) : "UNKNOWN",
+  }));
+
+  return { ok: true, campaigns };
+}
+
 function splitName(fullName: string | null | undefined): {
   firstName: string;
   lastName: string;
@@ -42,6 +107,10 @@ function splitName(fullName: string | null | undefined): {
     firstName: parts[0] ?? "",
     lastName: parts.slice(1).join(" "),
   };
+}
+
+function formatLocation(lead: SmartleadLeadInput): string {
+  return [lead.city, lead.region, lead.postalCode].filter(Boolean).join(", ") || lead.country || "";
 }
 
 function campaignEndpoint(campaignId: string, apiKey: string): string {
@@ -87,6 +156,10 @@ export async function pushLeadsToSmartlead(args: PushLeadsArgs): Promise<Smartle
         first_name: firstName,
         last_name: lastName,
         company_name: lead.companyName || lead.website || "Unknown",
+        phone_number: lead.phone || "",
+        website: lead.website || "",
+        location: formatLocation(lead),
+        linkedin_profile: lead.linkedin || "",
         custom_fields: {
           pain_score: lead.painScore ?? 0,
           recommended_service: lead.recommendedService ?? "",
