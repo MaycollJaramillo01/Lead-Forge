@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { inngest } from "@/lib/inngest/client";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { recordSecurityEvent } from "@/lib/security/audit-log";
+import { isAdminSession, requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +13,11 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAdminSession(session)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const limited = await rateLimit(
     `smartlead-export:${session.user?.id ?? "anon"}`,
@@ -43,6 +47,13 @@ export async function POST(request: Request) {
       limit: parsed.data.limit,
       requestedBy: session.user?.id,
     },
+  });
+  await recordSecurityEvent({
+    actorUserId: session.user!.id!,
+    action: "smartlead.sync_queued",
+    targetType: "smartlead_campaign",
+    targetId: parsed.data.campaignId,
+    metadata: { limit: parsed.data.limit, eventIds: result.ids },
   });
 
   return NextResponse.json(

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { resolvePublicHttpTarget } from "@/lib/security/public-url";
 
 const cache = new Map<string, { allowAll: boolean; disallow: string[]; ts: number }>();
 const TTL_MS = 1000 * 60 * 60 * 24; // 24h
@@ -43,10 +44,15 @@ export async function isFetchAllowed(targetUrl: string): Promise<boolean> {
   let entry = cache.get(origin);
   if (!entry || now - entry.ts > TTL_MS) {
     try {
-      const res = await axios.get(`${origin}/robots.txt`, {
+      const target = await resolvePublicHttpTarget(`${origin}/robots.txt`);
+      const res = await axios.get(target.url.toString(), {
         timeout: 10_000,
         maxRedirects: 0,
+        maxContentLength: 512_000,
+        maxBodyLength: 512_000,
         validateStatus: () => true,
+        httpAgent: target.httpAgent,
+        httpsAgent: target.httpsAgent,
       });
       if (res.status >= 200 && res.status < 300 && typeof res.data === "string") {
         const { disallow } = parseRobots(res.data);

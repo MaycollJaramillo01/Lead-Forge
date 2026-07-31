@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -26,7 +26,7 @@ const taskBodySchema = z.object({
 const bodySchema = z.union([leadBodySchema, taskBodySchema]);
 
 export async function POST(request: Request) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const leadId = new URL(request.url).searchParams.get("leadId");

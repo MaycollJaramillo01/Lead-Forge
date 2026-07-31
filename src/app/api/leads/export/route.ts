@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import {
   classifyChannel,
@@ -8,6 +7,8 @@ import {
 } from "@/lib/outreach/channel";
 import { leadsQuerySchema } from "@/lib/validation";
 import { buildCsv } from "@/lib/outreach/csv";
+import { recordSecurityEvent } from "@/lib/security/audit-log";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -244,9 +245,9 @@ function rowsForCsv(
   };
 }
 
-export async function GET(req: Request) {
+async function exportLeads(req: Request, allowReservation: boolean) {
   const startedAt = performance.now();
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const searchParams = new URL(req.url).searchParams;
@@ -262,7 +263,8 @@ export async function GET(req: Request) {
   }
   const query = parsed.data;
   const format = query.format;
-  const shouldReserve = query.reserve ?? (format === "email" || format === "call");
+  const shouldReserve =
+    allowReservation && (query.reserve ?? (format === "email" || format === "call"));
 
   const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
   const values: unknown[] = [];
@@ -388,6 +390,27 @@ export async function GET(req: Request) {
   const csv = buildCsv(columns, csvRows);
   const elapsedMs = performance.now() - startedAt;
   const filename = `leadforge-${format}-${new Date().toISOString().slice(0, 10)}.csv`;
+  const taskIds = query.task ? [query.task] : [];
+  await sql`
+    WITH purge AS (
+      DELETE FROM export_history
+      WHERE exported_at < NOW() - INTERVAL '365 days'
+    )
+    INSERT INTO export_history (user_id, task_ids, leads_count, filename)
+    VALUES (${session.user!.id!}, ${taskIds}::uuid[], ${rows.length}, ${filename})
+  `;
+  await recordSecurityEvent({
+    actorUserId: session.user!.id!,
+    action: "lead_export.downloaded",
+    targetType: "lead_export",
+    targetId: batchId,
+    metadata: {
+      format,
+      rows: rows.length,
+      reserved: shouldReserve,
+      taskId: query.task ?? null,
+    },
+  });
 
   return new NextResponse(csv, {
     headers: {
@@ -400,4 +423,12 @@ export async function GET(req: Request) {
       "Server-Timing": `export;dur=${elapsedMs.toFixed(1)}`,
     },
   });
+}
+
+export async function GET(req: Request) {
+  return exportLeads(req, false);
+}
+
+export async function POST(req: Request) {
+  return exportLeads(req, true);
 }

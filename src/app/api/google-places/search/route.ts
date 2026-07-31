@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { getIndustry } from "@/lib/industry/map";
 import { isSmallBusinessLead } from "@/lib/markets/chains";
 import {
@@ -8,6 +7,7 @@ import {
   googlePlacesProvider,
 } from "@/lib/providers/googlePlaces";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +71,7 @@ const SearchSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

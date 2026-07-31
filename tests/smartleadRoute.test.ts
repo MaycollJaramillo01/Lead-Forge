@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { send, rateLimit, auth } = vi.hoisted(() => ({
+const { send, rateLimit, auth, recordSecurityEvent } = vi.hoisted(() => ({
   send: vi.fn().mockResolvedValue({ ids: ["evt_123"] }),
   rateLimit: vi.fn().mockResolvedValue({ allowed: true, count: 1 }),
-  auth: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  auth: vi.fn().mockResolvedValue({
+    user: { id: "user-1", approved: true, role: "admin" },
+  }),
+  recordSecurityEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/inngest/client", () => ({ inngest: { send } }));
 vi.mock("@/lib/security/rate-limit", () => ({ rateLimit }));
+vi.mock("@/lib/security/audit-log", () => ({ recordSecurityEvent }));
 
 import { POST } from "@/app/api/export/smartlead/route";
 
@@ -24,7 +28,10 @@ describe("POST /api/export/smartlead", () => {
   beforeEach(() => {
     send.mockClear();
     rateLimit.mockReset().mockResolvedValue({ allowed: true, count: 1 });
-    auth.mockReset().mockResolvedValue({ user: { id: "user-1" } });
+    auth.mockReset().mockResolvedValue({
+      user: { id: "user-1", approved: true, role: "admin" },
+    });
+    recordSecurityEvent.mockClear();
   });
 
   it("queues a smartlead/sync.requested event and responds 202 immediately", async () => {

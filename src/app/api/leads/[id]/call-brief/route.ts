@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import { generateCallBrief, type CallBriefInput } from "@/lib/outreach/call-brief";
 import { NemotronBudgetError, NemotronConfigError } from "@/lib/providers/nemotron";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { requireApprovedSession } from "@/lib/security/session";
 import {
   isWithinCallingWindow,
   resolveLeadTimeZone,
@@ -16,7 +16,7 @@ export async function POST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   // Nemotron is a paid tier: cap per-user generation to protect the quota.

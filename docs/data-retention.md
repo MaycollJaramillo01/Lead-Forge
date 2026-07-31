@@ -1,6 +1,6 @@
 # Data retention and source policy
 
-Last reviewed: 2026-07-18.
+Last reviewed: 2026-07-29.
 
 ## Persistent discovery sources
 
@@ -39,14 +39,21 @@ Official references:
 
 The standard Yelp Places API integration is disabled for commercial
 prospecting. Yelp API content is not persisted or exported, and legacy Yelp CSV
-files and database rows were removed. The code requires
-`YELP_COMMERCIAL_LICENSED=true` before any Yelp request can run; set this only
-after obtaining a written commercial agreement whose terms cover the intended
-use. The applicable agreement overrides this document.
+files and database rows were removed. A future integration requires a separate
+legal and engineering review before it is added.
 
 Official references:
 
 - https://terms.yelp.com/developers/api_terms/20250909_en_us/
 - https://docs.developer.yelp.com/docs/places-faq
+
+## Operational records
+
+- Failed/successful login requests are retained for 90 days.
+- Export history and security audit events are retained for 365 days.
+- Contact suppressions are retained without automatic expiry so an opt-out or
+  do-not-contact instruction cannot silently become contactable again.
+- DNC evidence, outreach batches and call dispositions require a business/legal
+  retention decision before production campaigns begin.
 
 This document is an engineering control summary, not legal advice.

@@ -1,18 +1,8 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
-import { neon } from "@neondatabase/serverless";
 import { clientIp, isLoginBlocked, recordLoginAttempt } from "@/lib/security/rate-limit";
-
-let sqlClient: ReturnType<typeof neon> | null = null;
-
-function getSql(): ReturnType<typeof neon> {
-  if (sqlClient) return sqlClient;
-  const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("DATABASE_URL is not configured");
-  sqlClient = neon(connectionString);
-  return sqlClient;
-}
+import { getSql } from "@/lib/db";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
@@ -35,9 +25,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           `) as Array<Record<string, unknown>>;
           const current = rows[0];
           token.approved = current?.approved === true;
-          if (token.approved) token.role = (current?.role as string) || "user";
+          token.role = token.approved ? (current?.role as string) || "user" : "user";
         } catch (err) {
           console.error("[auth] jwt revalidation failed:", err);
+          token.approved = false;
+          token.role = "user";
         }
       }
       return token;
@@ -46,7 +38,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (session.user) {
         (session.user as { id?: string }).id = token.id as string | undefined;
         (session.user as { role?: string }).role = (token.role as string) || "user";
-        (session.user as { approved?: boolean }).approved = token.approved !== false;
+        (session.user as { approved?: boolean }).approved = token.approved === true;
       }
       return session;
     },

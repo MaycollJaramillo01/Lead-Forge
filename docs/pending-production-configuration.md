@@ -96,9 +96,6 @@ No iniciar campañas hasta completar todos los elementos marcados como P0.
 
 ## P1 — seguridad y mantenimiento
 
-- [ ] Revisar y actualizar las dependencias de producción reportadas por
-      `npm audit --omit=dev`, especialmente Auth.js/Next.js, con pruebas de
-      regresión de login y sesiones.
 - [ ] Confirmar que ninguna clave de proveedor usa prefijo `NEXT_PUBLIC_`.
 - [ ] Rotar cualquier secreto que haya sido compartido fuera del gestor de
       secretos.
@@ -111,10 +108,12 @@ Ejecutar sobre el commit que se desplegará:
 
 ```bash
 npm ci
+npm audit --omit=dev --audit-level=high
 npm run lint
 npm run typecheck
 npm test
 npm run build
+npx prisma validate
 npx prisma migrate status
 ```
 

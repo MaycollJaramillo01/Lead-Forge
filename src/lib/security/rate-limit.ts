@@ -43,6 +43,7 @@ export async function rateLimit(
 
 const LOGIN_MAX_FAILURES = 8;
 const LOGIN_WINDOW_MINUTES = 15;
+const LOGIN_RETENTION_DAYS = 90;
 
 /** True when this email/IP has exceeded the failed-login threshold recently. */
 export async function isLoginBlocked(email: string, ip: string | null): Promise<boolean> {
@@ -72,6 +73,10 @@ export async function recordLoginAttempt(
   try {
     const sql = getSql();
     await sql`
+      WITH purge AS (
+        DELETE FROM login_requests
+        WHERE requested_at < NOW() - make_interval(days => ${LOGIN_RETENTION_DAYS})
+      )
       INSERT INTO login_requests (id, email, requested_at, ip_address, user_agent, status)
       VALUES (${randomUUID()}, ${email}, NOW(), ${ip}, ${userAgent}, ${status})
     `;

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const sql = getSql();
   const id = new URL(req.url).searchParams.get("id");

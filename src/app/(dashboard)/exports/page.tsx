@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { EmailBatchButton } from "./email-batch-button";
 import { SmartleadExportButton } from "./smartlead-export-button";
+import { CampaignExportButton } from "./campaign-export-button";
 
 const exportCards = [
   {
@@ -10,6 +11,7 @@ const exportCards = [
     href: "/api/leads/export?format=email&reserve=true",
     label: "Descargar para Instantly / Smartlead",
     icon: Mail,
+    reserves: true,
   },
   {
     title: "Depuración DNC",
@@ -17,6 +19,7 @@ const exportCards = [
     href: "/api/leads/export?format=dnc&reserve=false",
     label: "Descargar lista para DNC",
     icon: ShieldCheck,
+    reserves: false,
   },
   {
     title: "Llamadas listas",
@@ -24,6 +27,7 @@ const exportCards = [
     href: "/api/leads/export?format=call&reserve=true",
     label: "Descargar para dialer",
     icon: Phone,
+    reserves: true,
   },
 ];
 
@@ -56,14 +60,18 @@ export default function ExportsPage() {
       </section>
 
       <section className="grid gap-4 xl:grid-cols-3">
-        {exportCards.map(({ title, description, href, label, icon: Icon }) => (
+        {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (
           <article key={title} className="rounded-[1.2rem] border border-border bg-white/[0.74] p-6">
             <Icon className="h-6 w-6 text-primary" strokeWidth={1.7} />
             <h2 className="mt-5 font-display text-2xl font-semibold tracking-[-0.035em]">{title}</h2>
             <p className="mt-3 min-h-20 text-sm leading-6 text-muted-foreground">{description}</p>
-            <Link href={href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary">
-              <Download className="h-4 w-4" /> {label}
-            </Link>
+            {reserves ? (
+              <CampaignExportButton href={href} label={label} />
+            ) : (
+              <Link href={href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary">
+                <Download className="h-4 w-4" /> {label}
+              </Link>
+            )}
           </article>
         ))}
       </section>

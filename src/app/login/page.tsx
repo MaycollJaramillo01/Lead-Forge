@@ -5,7 +5,7 @@ import { auth, signIn } from "@/auth";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const session = await auth();
-  if (session) redirect("/dashboard");
+  if (session?.user?.approved === true) redirect("/dashboard");
   const { error } = await searchParams;
 
   async function login(formData: FormData) {

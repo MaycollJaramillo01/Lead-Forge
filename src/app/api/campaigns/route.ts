@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { createCampaignSchema } from "@/lib/validation";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   // Each search fans out to external providers; cap task creation per user.
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const sql = getSql();
   const tasks = await sql`

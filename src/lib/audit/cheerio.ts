@@ -1,7 +1,7 @@
 import axios from "axios";
 import * as cheerio from "cheerio";
 import { isFetchAllowed } from "@/lib/compliance/robots";
-import { assertPublicHttpUrl } from "@/lib/security/public-url";
+import { assertPublicHttpUrl, resolvePublicHttpTarget } from "@/lib/security/public-url";
 
 export interface SocialProfiles {
   facebook?: string;
@@ -112,13 +112,17 @@ const EMPTY: CheerioAudit = {
 async function fetchPublicHomepage(initialUrl: string) {
   let currentUrl = (await assertPublicHttpUrl(initialUrl)).toString();
   for (let redirect = 0; redirect <= 5; redirect += 1) {
-    const res = await axios.get<string>(currentUrl, {
+    const target = await resolvePublicHttpTarget(currentUrl);
+    const res = await axios.get<string>(target.url.toString(), {
       timeout: 15_000,
       maxRedirects: 0,
       maxContentLength: 2_000_000,
+      maxBodyLength: 2_000_000,
       responseType: "text",
       validateStatus: () => true,
       headers: { "User-Agent": "LeadForgeBot/1.0 (+audit)" },
+      httpAgent: target.httpAgent,
+      httpsAgent: target.httpsAgent,
     });
     if (res.status >= 300 && res.status < 400 && res.headers.location) {
       currentUrl = (await assertPublicHttpUrl(new URL(res.headers.location, currentUrl).toString())).toString();

@@ -9,6 +9,10 @@ if (!name || !rawEmail || !password) {
   console.error("Uso: tsx prisma/create-user.ts <nombre> <email> <contraseña>");
   process.exit(1);
 }
+if (password.length < 12) {
+  console.error("La contraseña debe tener al menos 12 caracteres.");
+  process.exit(1);
+}
 
 async function main() {
   const connectionString = process.env.DIRECT_URL ?? process.env.DATABASE_URL;

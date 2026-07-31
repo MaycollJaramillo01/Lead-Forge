@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
+import { recordSecurityEvent } from "@/lib/security/audit-log";
+import { isAdminSession, requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +14,11 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAdminSession(session)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json({ error: "invalid batch id" }, { status: 400 });
@@ -49,6 +53,13 @@ export async function POST(
           AND outreach_status = 'reserved'
         RETURNING id
       `;
+  await recordSecurityEvent({
+    actorUserId: session.user!.id!,
+    action: `outreach_batch.${parsed.data.action}`,
+    targetType: "outreach_batch",
+    targetId: id,
+    metadata: { updated: (rows as unknown[]).length },
+  });
 
   return NextResponse.json({
     batchId: id,

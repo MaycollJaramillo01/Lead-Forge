@@ -1,7 +1,3 @@
-generator client {
-  provider = "prisma-client-js"
-}
-
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
@@ -17,9 +13,9 @@ model export_history {
   exported_at DateTime @default(now()) @db.Timestamptz(6)
 
   @@index([user_id], map: "idx_export_history_user")
+  @@index([exported_at], map: "idx_export_history_exported_at")
 }
 
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model leads {
   id                               BigInt        @id @default(autoincrement())
   task_id                          String?       @db.Uuid
@@ -125,7 +121,6 @@ model login_requests {
   @@index([status], map: "idx_login_requests_status")
 }
 
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model scrape_tasks {
   id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   keyword          String
@@ -158,7 +153,6 @@ model rate_limits {
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
-/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
 model users {
   id            String   @id @db.Uuid
   email         String   @unique
@@ -172,6 +166,20 @@ model users {
   @@index([approved], map: "idx_users_approved")
   @@index([email], map: "idx_users_email")
   @@index([role], map: "idx_users_role")
+}
+
+model security_audit_logs {
+  id            BigInt   @id @default(autoincrement())
+  actor_user_id String   @db.Uuid
+  action        String
+  target_type   String
+  target_id     String?
+  metadata      Json     @default("{}")
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([actor_user_id, created_at(sort: Desc)], map: "security_audit_logs_actor_created_at")
+  @@index([action, created_at(sort: Desc)], map: "security_audit_logs_action_created_at")
+  @@index([created_at], map: "security_audit_logs_created_at")
 }
 
 model api_usage_logs {

@@ -6,7 +6,9 @@ const { sql, enrichLeadById } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({
-  auth: vi.fn().mockResolvedValue({ user: { email: "admin@example.com" } }),
+  auth: vi.fn().mockResolvedValue({
+    user: { id: "00000000-0000-4000-8000-000000000001", email: "admin@example.com", approved: true, role: "admin" },
+  }),
 }));
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
 vi.mock("@/lib/lead-enrichment", () => ({ enrichLeadById }));

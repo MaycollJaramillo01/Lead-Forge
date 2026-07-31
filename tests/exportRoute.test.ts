@@ -3,11 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
 
 vi.mock("@/auth", () => ({
-  auth: vi.fn().mockResolvedValue({ user: { id: "test-user" } }),
+  auth: vi.fn().mockResolvedValue({
+    user: { id: "00000000-0000-4000-8000-000000000001", approved: true, role: "admin" },
+  }),
 }));
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
 
-import { GET } from "@/app/api/leads/export/route";
+import { GET, POST } from "@/app/api/leads/export/route";
+
+function queryText(): string {
+  return sql.mock.calls
+    .map(([query]) => Array.isArray(query) ? query.join("?") : String(query))
+    .join("\n");
+}
 
 describe("GET /api/leads/export", () => {
   beforeEach(() => sql.mockReset());
@@ -39,5 +47,50 @@ describe("GET /api/leads/export", () => {
     expect(response.headers.get("Server-Timing")).toMatch(/^export;dur=/);
     expect(csv).toContain("Company 10000");
     expect(csv.split("\r\n")).toHaveLength(10_002);
+  });
+
+  it("never reserves leads through GET, even when reserve=true is requested", async () => {
+    sql.mockResolvedValueOnce([{
+      id: "1",
+      name: "Acme",
+      email: "owner@acme.test",
+      email_verification_status: "verified",
+      outreach_status: "not_contacted",
+      pain_signals: [],
+      page_speed_issues: [],
+    }]);
+
+    const response = await GET(new Request(
+      "http://localhost/api/leads/export?format=email&reserve=true",
+    ));
+
+    expect(response.status).toBe(200);
+    expect(queryText()).not.toContain("SET outreach_status = 'reserved'");
+    expect(response.headers.get("X-Outreach-Batch-Id")).toBe("");
+  });
+
+  it("reserves campaign leads only through POST", async () => {
+    sql
+      .mockResolvedValueOnce([{
+        id: "1",
+        name: "Acme",
+        email: "owner@acme.test",
+        email_verification_status: "verified",
+        outreach_status: "not_contacted",
+        pain_signals: [],
+        page_speed_issues: [],
+      }])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const response = await POST(new Request(
+      "http://localhost/api/leads/export?format=email",
+      { method: "POST" },
+    ));
+
+    expect(response.status).toBe(200);
+    expect(queryText()).toContain("SET outreach_status = 'reserved'");
+    expect(response.headers.get("X-Outreach-Batch-Id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 });

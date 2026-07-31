@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import type { Session } from "next-auth";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
+import { recordSecurityEvent } from "@/lib/security/audit-log";
+import { isAdminSession, requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
 async function requireAdmin(): Promise<{ error: NextResponse } | { session: Session }> {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  if (session.user?.role !== "admin") {
+  if (!isAdminSession(session)) {
     return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return { session };
@@ -62,5 +63,11 @@ export async function POST(req: Request) {
       await sql`UPDATE users SET role = 'user', updated_at = NOW() WHERE id = ${userId}`;
       break;
   }
+  await recordSecurityEvent({
+    actorUserId: guard.session.user!.id!,
+    action: `user.${action}`,
+    targetType: "user",
+    targetId: userId,
+  });
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }

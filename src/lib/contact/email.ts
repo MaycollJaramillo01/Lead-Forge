@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
+import axios from "axios";
 import { isFetchAllowed } from "@/lib/compliance/robots";
-import { assertPublicHttpUrl } from "@/lib/security/public-url";
+import { resolvePublicHttpTarget } from "@/lib/security/public-url";
 
 const MAX_HTML_BYTES = 2_000_000;
 const MAX_PAGES = 4;
@@ -76,29 +77,34 @@ interface FetchedPage {
 async function fetchPublicHtml(input: URL): Promise<FetchedPage | null> {
   let current = new URL(input);
   for (let redirect = 0; redirect <= 3; redirect += 1) {
-    await assertPublicHttpUrl(current.toString());
+    const target = await resolvePublicHttpTarget(current.toString());
     if (!(await isFetchAllowed(current.toString()))) return null;
 
-    const response = await fetch(current, {
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+    const response = await axios.get<string>(target.url.toString(), {
+      timeout: 15_000,
+      maxRedirects: 0,
+      maxContentLength: MAX_HTML_BYTES,
+      maxBodyLength: MAX_HTML_BYTES,
+      responseType: "text",
+      validateStatus: () => true,
       headers: { "User-Agent": "LeadForgeBot/1.0 (+public-contact-discovery)" },
+      httpAgent: target.httpAgent,
+      httpsAgent: target.httpsAgent,
     });
 
     if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
+      const location = response.headers.location;
       if (!location) return null;
       current = new URL(location, current);
       continue;
     }
-    if (!response.ok) return null;
+    if (response.status < 200 || response.status >= 300) return null;
 
-    const contentType = response.headers.get("content-type") ?? "";
+    const contentType = String(response.headers["content-type"] ?? "");
     if (contentType && !/text\/html|application\/xhtml\+xml/i.test(contentType)) return null;
-    const declaredLength = Number(response.headers.get("content-length") ?? "0");
+    const declaredLength = Number(response.headers["content-length"] ?? "0");
     if (declaredLength > MAX_HTML_BYTES) return null;
-    const html = await response.text();
+    const html = response.data;
     if (html.length > MAX_HTML_BYTES) return null;
     return { url: current.toString(), html };
   }

@@ -99,7 +99,7 @@ without a usable public contact path are capped below the sales-ready threshold.
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start Next.js |
-| `npm run build` | Generate Prisma Client and build production assets |
+| `npm run build` | Build production assets |
 | `npm test` | Run unit and API route tests |
 | `npm run prisma:deploy` | Apply committed migrations |
 | `npm run user:create -- ...` | Create/update an approved admin |

@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
 import { Activity, Database, ShieldCheck, Users } from "lucide-react";
-import { auth } from "@/auth";
 import { getSql } from "@/lib/db";
+import { requireApprovedSession } from "@/lib/security/session";
 import { UserActions } from "./admin-actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) redirect("/login");
   if (session.user?.role !== "admin") redirect("/dashboard");
 
