@@ -4,7 +4,7 @@ type Events = {
   "scrape/task.requested": { data: { taskId: string } };
   "email/enrichment.batch.requested": { data: { limit: number; requestedBy?: string } };
   "smartlead/sync.requested": {
-    data: { campaignId: string; limit: number; requestedBy?: string };
+    data: { runId?: string; campaignId: string; limit: number; requestedBy?: string };
   };
 };
 

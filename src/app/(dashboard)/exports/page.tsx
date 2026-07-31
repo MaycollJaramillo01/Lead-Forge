@@ -50,14 +50,7 @@ export default function ExportsPage() {
         </div>
       </section>
 
-      <section className="rounded-[1.25rem] bg-[#17231c] p-6 text-white sm:p-8">
-        <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">SINCRONIZACIÓN SMARTLEAD</p>
-        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Enriquece primero; sincroniza después.</h2>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">Antes de enviarlos, completa el contacto del dueño, audita su web y calcula señales de dolor, prioridad y servicio recomendado. Solo los leads enriquecidos correctamente llegan a Smartlead; los fallidos quedan pendientes para reintento.</p>
-        <div className="mt-6 flex flex-wrap items-center gap-5">
-          <SmartleadExportButton />
-        </div>
-      </section>
+      <SmartleadExportButton />
 
       <section className="grid gap-4 xl:grid-cols-3">
         {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (

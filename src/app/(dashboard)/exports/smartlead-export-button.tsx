@@ -1,11 +1,72 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { LoaderCircle, Send } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  DatabaseZap,
+  LoaderCircle,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+
+interface SmartleadQueueState {
+  activeRuns: number;
+  queuedLeads: number;
+  maxActiveRuns: number;
+  maxQueuedLeads: number;
+  availableLeads: number;
+  blocked: boolean;
+  reason: string | null;
+}
+
+interface SmartleadRun {
+  id: string;
+  campaignId: string;
+  campaignName: string | null;
+  requestedCount: number;
+  selectedCount: number;
+  enrichedCount: number;
+  enrichmentFailedCount: number;
+  sentCount: number;
+  status: "queued" | "enriching" | "sending" | "completed" | "partial" | "failed" | "untracked";
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+interface SmartleadDashboard {
+  queue: SmartleadQueueState;
+  totals: {
+    pendingLeads: number;
+    enrichingNow: number;
+    readyToSend: number;
+    enriched24h: number;
+    sent24h: number;
+    failed24h: number;
+    sentTotal: number;
+  };
+  chart: Array<{
+    day: string;
+    enriched: number;
+    sent: number;
+    failed: number;
+  }>;
+  runs: SmartleadRun[];
+  updatedAt: string;
+}
 
 interface SmartleadResponse {
   error?: string;
   notice?: string;
+  queue?: SmartleadQueueState;
 }
 
 interface SmartleadCampaignSummary {
@@ -16,46 +77,239 @@ interface SmartleadCampaignSummary {
 
 interface CampaignsResponse {
   campaigns?: SmartleadCampaignSummary[];
-  pendingLeads?: number;
   error?: string;
 }
 
-const BATCH_PRESETS = [25, 50, 100, 200, 500, 1000];
+const BATCH_PRESETS = [25, 50, 100, 200, 400];
+const NUMBER_FORMATTER = new Intl.NumberFormat("es");
+const DATE_FORMATTER = new Intl.DateTimeFormat("es", {
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("es", { weekday: "short" });
+
+const STATUS_DETAILS: Record<SmartleadRun["status"], { label: string; className: string }> = {
+  queued: { label: "En cola", className: "bg-amber-300/12 text-amber-200" },
+  enriching: { label: "Enriqueciendo", className: "bg-sky-300/12 text-sky-200" },
+  sending: { label: "Enviando", className: "bg-violet-300/12 text-violet-200" },
+  completed: { label: "Completado", className: "bg-[#b8d49d]/15 text-[#dce9c9]" },
+  partial: { label: "Parcial", className: "bg-orange-300/12 text-orange-200" },
+  failed: { label: "Falló", className: "bg-red-300/12 text-red-200" },
+  untracked: { label: "Sin telemetría", className: "bg-white/8 text-white/50" },
+};
+
+function formatNumber(value: number) {
+  return NUMBER_FORMATTER.format(value);
+}
+
+function formatDate(value: string) {
+  return DATE_FORMATTER.format(new Date(value));
+}
+
+function runProgress(run: SmartleadRun) {
+  if (["completed", "partial", "failed"].includes(run.status)) return 100;
+  const total = run.selectedCount || run.requestedCount;
+  if (!total) return 0;
+  return Math.min(100, Math.round(
+    ((run.enrichedCount + run.enrichmentFailedCount) / total) * 100,
+  ));
+}
+
+function ActivityChart({ data }: { data: SmartleadDashboard["chart"] }) {
+  const width = 660;
+  const height = 210;
+  const chartTop = 20;
+  const chartBottom = 160;
+  const maxValue = Math.max(1, ...data.flatMap((point) => [point.enriched, point.sent, point.failed]));
+  const groupWidth = (width - 64) / Math.max(data.length, 1);
+  const barWidth = Math.min(22, groupWidth * 0.28);
+  const barHeight = (value: number) => (value / maxValue) * (chartBottom - chartTop);
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.68rem] text-white/48">
+        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-[#b8d49d]" /> Enriquecidos</span>
+        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-white/75" /> Enviados</span>
+        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-orange-300" /> Fallidos</span>
+      </div>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="h-auto w-full overflow-visible"
+        role="img"
+        aria-label="Actividad de enriquecimientos, envíos y fallos durante los últimos siete días"
+      >
+        {[0, 0.5, 1].map((ratio) => {
+          const y = chartBottom - ratio * (chartBottom - chartTop);
+          return (
+            <g key={ratio}>
+              <line x1="32" x2={width - 16} y1={y} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+              <text x="0" y={y + 4} fill="rgba(255,255,255,0.35)" fontSize="10">
+                {Math.round(maxValue * ratio)}
+              </text>
+            </g>
+          );
+        })}
+        {data.map((point, index) => {
+          const x = 42 + index * groupWidth;
+          const enrichedHeight = barHeight(point.enriched);
+          const sentHeight = barHeight(point.sent);
+          const failedHeight = barHeight(point.failed);
+          const day = WEEKDAY_FORMATTER.format(new Date(`${point.day}T12:00:00`))
+            .replace(".", "");
+          return (
+            <g key={point.day}>
+              <rect x={x} y={chartBottom - enrichedHeight} width={barWidth} height={enrichedHeight} rx="4" fill="#b8d49d" />
+              <rect x={x + barWidth + 5} y={chartBottom - sentHeight} width={barWidth} height={sentHeight} rx="4" fill="rgba(255,255,255,0.72)" />
+              {point.failed > 0 ? (
+                <circle
+                  cx={x + barWidth}
+                  cy={Math.max(chartTop + 3, chartBottom - failedHeight)}
+                  r="4"
+                  fill="#fdba74"
+                />
+              ) : null}
+              <text x={x + barWidth} y="190" textAnchor="middle" fill="rgba(255,255,255,0.42)" fontSize="11">
+                {day}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  detail,
+  icon: Icon,
+}: {
+  label: string;
+  value: number;
+  detail: string;
+  icon: typeof Sparkles;
+}) {
+  return (
+    <article className="rounded-[1rem] border border-white/8 bg-black/15 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-white/42">{label}</p>
+        <Icon className="h-4 w-4 text-[#b8d49d]" strokeWidth={1.7} />
+      </div>
+      <p className="mt-4 font-display text-3xl font-semibold tracking-[-0.05em] text-white">{formatNumber(value)}</p>
+      <p className="mt-1 text-[0.68rem] text-white/38">{detail}</p>
+    </article>
+  );
+}
+
+function RunRow({ run }: { run: SmartleadRun }) {
+  const status = STATUS_DETAILS[run.status];
+  const progress = runProgress(run);
+  const processed = run.enrichedCount + run.enrichmentFailedCount;
+
+  return (
+    <li className="grid gap-4 border-t border-white/7 py-4 first:border-t-0 first:pt-0 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.65fr)_auto] sm:items-center">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate text-sm font-semibold text-white">
+            {run.campaignName || `Campaña ${run.campaignId}`}
+          </p>
+          <span className={`rounded-full px-2 py-1 text-[0.62rem] font-semibold ${status.className}`}>
+            {status.label}
+          </span>
+        </div>
+        <p className="mt-1 text-[0.68rem] text-white/36">
+          {formatDate(run.createdAt)} · lote de {formatNumber(run.requestedCount)}
+        </p>
+        {run.error ? (
+          <p className="mt-2 line-clamp-1 text-[0.68rem] text-orange-200/70" title={run.error}>{run.error}</p>
+        ) : null}
+      </div>
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-3 text-[0.65rem] text-white/40">
+          <span>{formatNumber(processed)} enriquecidos/revisados</span>
+          <span>{progress}%</span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
+          <div className="h-full rounded-full bg-[#b8d49d]" style={{ width: `${progress}%` }} />
+        </div>
+      </div>
+      <div className="flex gap-5 sm:justify-end">
+        <div>
+          <p className="text-[0.62rem] uppercase tracking-[0.08em] text-white/30">Enviados</p>
+          <p className="mt-1 font-display text-lg font-semibold text-white">{formatNumber(run.sentCount)}</p>
+        </div>
+        <div>
+          <p className="text-[0.62rem] uppercase tracking-[0.08em] text-white/30">Fallos</p>
+          <p className="mt-1 font-display text-lg font-semibold text-orange-200">{formatNumber(run.enrichmentFailedCount)}</p>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function LoadingPanel() {
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]" aria-label="Cargando estado de Smartlead">
+      <div className="h-44 animate-pulse rounded-[1rem] bg-white/5" />
+      <div className="grid grid-cols-2 gap-4">
+        {[0, 1, 2, 3].map((item) => <div key={item} className="animate-pulse rounded-[1rem] bg-white/5" />)}
+      </div>
+    </div>
+  );
+}
 
 export function SmartleadExportButton() {
   const [campaignId, setCampaignId] = useState("");
   const [limit, setLimit] = useState(200);
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState("");
-  const [campaigns, setCampaigns] = useState<SmartleadCampaignSummary[] | null>(null);
+  const [noticeIsError, setNoticeIsError] = useState(false);
+  const [campaigns, setCampaigns] = useState<SmartleadCampaignSummary[]>([]);
   const [campaignsError, setCampaignsError] = useState("");
   const [loadingCampaigns, setLoadingCampaigns] = useState(true);
   const [manualEntry, setManualEntry] = useState(false);
-  const [pendingLeads, setPendingLeads] = useState<number | null>(null);
   const [manualBatchSize, setManualBatchSize] = useState(false);
+  const [dashboard, setDashboard] = useState<SmartleadDashboard | null>(null);
+  const [dashboardError, setDashboardError] = useState("");
+  const [loadingDashboard, setLoadingDashboard] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadDashboard = useCallback(async (silent = false) => {
+    if (!silent) setRefreshing(true);
+    try {
+      const response = await fetch("/api/export/smartlead/status", { cache: "no-store" });
+      const payload = (await response.json()) as SmartleadDashboard & { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "No se pudo cargar el estado de Smartlead.");
+      setDashboard(payload);
+      setDashboardError("");
+    } catch (error) {
+      setDashboardError(error instanceof Error ? error.message : "No se pudo cargar el estado de Smartlead.");
+    } finally {
+      setLoadingDashboard(false);
+      if (!silent) setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function loadCampaigns() {
-      setLoadingCampaigns(true);
       try {
-        const response = await fetch("/api/export/smartlead/campaigns");
+        const response = await fetch("/api/export/smartlead/campaigns", { cache: "no-store" });
         const payload = (await response.json()) as CampaignsResponse;
         if (cancelled) return;
-        if (typeof payload.pendingLeads === "number") setPendingLeads(payload.pendingLeads);
         if (!response.ok || !payload.campaigns) {
-          setCampaignsError(payload.error ?? "No se pudieron cargar las campañas de Smartlead.");
-          setCampaigns([]);
-          return;
+          throw new Error(payload.error ?? "No se pudieron cargar las campañas de Smartlead.");
         }
         setCampaigns(payload.campaigns);
-        if (payload.campaigns.length && !campaignId) {
-          setCampaignId(payload.campaigns[0]!.id);
-        }
-      } catch {
+        setCampaignId((current) => current || payload.campaigns?.[0]?.id || "");
+        setCampaignsError("");
+      } catch (error) {
         if (!cancelled) {
-          setCampaignsError("No se pudieron cargar las campañas de Smartlead.");
           setCampaigns([]);
+          setCampaignsError(error instanceof Error ? error.message : "No se pudieron cargar las campañas.");
         }
       } finally {
         if (!cancelled) setLoadingCampaigns(false);
@@ -67,133 +321,330 @@ export function SmartleadExportButton() {
     };
   }, []);
 
-  const showDropdown = !manualEntry && !loadingCampaigns && !!campaigns && campaigns.length > 0;
+  useEffect(() => {
+    loadDashboard();
+    const intervalId = window.setInterval(() => loadDashboard(true), 5_000);
+    return () => window.clearInterval(intervalId);
+  }, [loadDashboard]);
+
+  const queue = dashboard?.queue;
+  const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
+  const limitTooLarge = queue ? limit > queue.availableLeads : true;
+  const submissionBlocked = running
+    || loadingDashboard
+    || !dashboard
+    || !campaignId.trim()
+    || Boolean(queue?.blocked)
+    || limitTooLarge;
+  const blockingReason = queue?.reason
+    ?? (limitTooLarge && queue
+      ? `Este lote no cabe: quedan ${formatNumber(queue.availableLeads)} espacios.`
+      : null);
 
   async function queueSync(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (running) return;
+    if (submissionBlocked) return;
 
     setRunning(true);
     setNotice("");
+    setNoticeIsError(false);
     try {
       const response = await fetch("/api/export/smartlead", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, limit }),
+        body: JSON.stringify({
+          campaignId: campaignId.trim(),
+          campaignName: selectedCampaign?.name,
+          limit,
+        }),
       });
       const payload = (await response.json()) as SmartleadResponse;
-      if (!response.ok) {
-        throw new Error(payload.error ?? "Could not queue Smartlead sync");
-      }
-      setNotice(payload.notice ?? "Smartlead sync queued.");
+      if (!response.ok) throw new Error(payload.error ?? "No se pudo agregar el lote a la cola.");
+      setNotice(payload.notice ?? "Lote agregado a la cola.");
+      await loadDashboard(true);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not queue Smartlead sync");
+      setNoticeIsError(true);
+      setNotice(error instanceof Error ? error.message : "No se pudo agregar el lote a la cola.");
+      await loadDashboard(true);
     } finally {
       setRunning(false);
     }
   }
 
   return (
-    <form className="space-y-4" onSubmit={queueSync}>
-      <label className="block max-w-sm text-xs font-semibold text-white/70">
-        Smartlead campaign
-        {loadingCampaigns ? (
-          <div className="mt-1.5 flex min-h-11 w-full items-center gap-2 rounded-[0.7rem] border border-[#1f382c] bg-black/20 px-3 text-sm text-white/50">
-            <LoaderCircle className="h-4 w-4 animate-spin" /> Cargando campañas...
-          </div>
-        ) : showDropdown ? (
-          <select
-            value={campaignId}
-            onChange={(event) => setCampaignId(event.target.value)}
-            required
-            className="mt-1.5 min-h-11 w-full rounded-[0.7rem] border border-[#1f382c] bg-black/20 px-3 text-sm text-white outline-none ring-0 transition focus:border-[#2b4d3c] focus:bg-black/30"
-          >
-            {campaigns!.map((campaign) => (
-              <option key={campaign.id} value={campaign.id} className="bg-[#17231c]">
-                {campaign.name} ({campaign.status}) · {campaign.id}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            value={campaignId}
-            onChange={(event) => setCampaignId(event.target.value)}
-            placeholder="e.g. 123456"
-            required
-            className="mt-1.5 min-h-11 w-full rounded-[0.7rem] border border-[#1f382c] bg-black/20 px-3 text-sm text-white placeholder:text-white/35 outline-none ring-0 transition placeholder:opacity-70 focus:border-[#2b4d3c] focus:bg-black/30"
-          />
-        )}
-        {campaignsError && !loadingCampaigns && (
-          <span className="mt-1 block text-[0.7rem] font-normal text-amber-300/80">{campaignsError}</span>
-        )}
-        {!loadingCampaigns && campaigns && campaigns.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setManualEntry((value) => !value)}
-            className="mt-1.5 text-[0.7rem] font-normal text-white/45 underline decoration-dotted hover:text-white/70"
-          >
-            {manualEntry ? "Elegir de la lista" : "Escribir el ID manualmente"}
-          </button>
-        )}
-      </label>
-      <div className="block text-xs font-semibold text-white/70">
-        Tamaño del lote
-        {manualBatchSize ? (
-          <input
-            type="number"
-            min={1}
-            max={1000}
-            value={limit}
-            onChange={(event) => setLimit(Number(event.target.value) || 200)}
-            className="mt-1.5 min-h-11 w-[120px] rounded-[0.7rem] border border-[#1f382c] bg-black/20 px-3 text-sm text-white outline-none ring-0 transition focus:border-[#2b4d3c] focus:bg-black/30"
-          />
-        ) : (
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            {BATCH_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setLimit(preset)}
-                aria-pressed={limit === preset}
-                className={`min-h-9 rounded-[0.6rem] border px-3 text-sm font-medium transition ${
-                  limit === preset
-                    ? "border-[#dce9c9] bg-[#dce9c9] text-[#17231c]"
-                    : "border-[#1f382c] bg-black/20 text-white/70 hover:border-[#2b4d3c] hover:bg-black/30"
-                }`}
-              >
-                {preset}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="mt-1.5 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setManualBatchSize((value) => !value)}
-            className="text-[0.7rem] font-normal text-white/45 underline decoration-dotted hover:text-white/70"
-          >
-            {manualBatchSize ? "Elegir un tamaño predefinido" : "Escribir un número personalizado"}
-          </button>
-          {pendingLeads !== null && (
-            <span className="text-[0.7rem] font-normal text-white/45">
-              {pendingLeads} leads pendientes de sincronizar
+    <section className="overflow-hidden rounded-[1.4rem] border border-[#21382c] bg-[#17231c] text-white shadow-[0_24px_70px_rgba(23,35,28,0.12)]">
+      <header className="flex flex-col gap-5 border-b border-white/8 px-6 py-6 sm:px-8 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">CENTRO DE OPERACIONES SMARTLEAD</p>
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.65rem] font-semibold ${
+              queue?.blocked ? "bg-amber-300/12 text-amber-200" : "bg-[#b8d49d]/12 text-[#dce9c9]"
+            }`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`} />
+              {queue?.blocked ? "Cola protegida" : "Operativo"}
             </span>
-          )}
+          </div>
+          <h2 className="mt-3 max-w-3xl font-display text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">
+            Del enriquecimiento al envío, sin puntos ciegos.
+          </h2>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-white/50">
+            Supervisa cada lote, detecta fallos y evita saturar la cola antes de que los contactos lleguen a Smartlead.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => loadDashboard()}
+          disabled={refreshing}
+          className="inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-[0.7rem] border border-white/10 bg-white/5 px-3 text-xs font-semibold text-white/60 hover:border-white/20 hover:text-white disabled:opacity-50 lg:self-auto"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          Actualizar
+        </button>
+      </header>
+
+      <div className="space-y-6 p-6 sm:p-8">
+        {loadingDashboard && !dashboard ? <LoadingPanel /> : null}
+
+        {dashboardError ? (
+          <div className="flex flex-col gap-3 rounded-[0.9rem] border border-orange-300/15 bg-orange-300/8 px-4 py-3 text-sm text-orange-100 sm:flex-row sm:items-center sm:justify-between" role="alert">
+            <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" /> {dashboardError}</span>
+            <button type="button" onClick={() => loadDashboard()} className="text-xs font-semibold underline underline-offset-4">Reintentar</button>
+          </div>
+        ) : null}
+
+        {dashboard ? (
+          <>
+            <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
+              <article className="relative overflow-hidden rounded-[1.1rem] border border-white/8 bg-[#1c2c22] p-5 sm:p-6">
+                <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-[#b8d49d]/[0.055] blur-2xl" />
+                <div className="relative flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-white/48">
+                      <Activity className="h-4 w-4 text-[#b8d49d]" /> Capacidad de la cola
+                    </div>
+                    <p className="mt-4 font-display text-5xl font-semibold tracking-[-0.065em]">
+                      {formatNumber(queue?.queuedLeads ?? 0)}
+                      <span className="ml-2 text-xl tracking-[-0.02em] text-white/28">/ {formatNumber(queue?.maxQueuedLeads ?? 0)}</span>
+                    </p>
+                    <p className="mt-2 text-xs text-white/42">leads reservados entre enriquecimiento y envío</p>
+                  </div>
+                  <div className={`rounded-[0.85rem] border px-4 py-3 ${
+                    queue?.blocked
+                      ? "border-amber-300/15 bg-amber-300/8"
+                      : "border-[#b8d49d]/15 bg-[#b8d49d]/8"
+                  }`}>
+                    <p className="text-[0.62rem] uppercase tracking-[0.1em] text-white/36">Ejecuciones activas</p>
+                    <p className="mt-1 font-display text-2xl font-semibold">
+                      {queue?.activeRuns ?? 0}<span className="text-sm text-white/30"> / {queue?.maxActiveRuns ?? 0}</span>
+                    </p>
+                  </div>
+                </div>
+                <div className="relative mt-6">
+                  <div className="h-2 overflow-hidden rounded-full bg-black/25">
+                    <div
+                      className={`h-full rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`}
+                      style={{ width: `${Math.min(100, ((queue?.queuedLeads ?? 0) / Math.max(queue?.maxQueuedLeads ?? 1, 1)) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[0.68rem]">
+                    <span className={queue?.blocked ? "text-amber-200" : "text-[#dce9c9]/70"}>
+                      {queue?.blocked ? queue.reason : "Hay capacidad para una nueva ejecución."}
+                    </span>
+                    <span className="text-white/34">{formatNumber(queue?.availableLeads ?? 0)} espacios libres</span>
+                  </div>
+                </div>
+              </article>
+
+              <div className="grid grid-cols-2 gap-4">
+                <MetricCard label="Enriquecidos" value={dashboard.totals.enriched24h} detail="últimas 24 horas" icon={Sparkles} />
+                <MetricCard label="En Smartlead" value={dashboard.totals.sent24h} detail="últimas 24 horas" icon={Send} />
+                <MetricCard label="Pendientes" value={dashboard.totals.pendingLeads} detail="inventario disponible" icon={DatabaseZap} />
+                <MetricCard label="Fallidos" value={dashboard.totals.failed24h} detail="últimas 24 horas" icon={XCircle} />
+              </div>
+            </div>
+
+            <div className="rounded-[1rem] border border-white/8 bg-black/10 px-4 py-5 sm:px-5">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <p className="text-xs font-semibold text-white/60">Flujo actual</p>
+                <p className="text-[0.65rem] text-white/30">Total histórico enviado: {formatNumber(dashboard.totals.sentTotal)}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {[
+                  { label: "Pendientes", value: dashboard.totals.pendingLeads, icon: DatabaseZap },
+                  { label: "En cola", value: dashboard.queue.queuedLeads, icon: Clock3 },
+                  { label: "Enriqueciendo", value: dashboard.totals.enrichingNow, icon: Sparkles },
+                  { label: "Listos para enviar", value: dashboard.totals.readyToSend, icon: ShieldCheck },
+                  { label: "Enviados · 24h", value: dashboard.totals.sent24h, icon: CheckCircle2 },
+                ].map(({ label, value, icon: Icon }, index, items) => (
+                  <div key={label} className="flex items-center gap-3">
+                    <div className="flex min-h-16 flex-1 items-center gap-3 rounded-[0.8rem] border border-white/7 bg-white/[0.025] px-3">
+                      <Icon className="h-4 w-4 shrink-0 text-[#b8d49d]" strokeWidth={1.6} />
+                      <div>
+                        <p className="font-display text-xl font-semibold">{formatNumber(value)}</p>
+                        <p className="text-[0.62rem] text-white/36">{label}</p>
+                      </div>
+                    </div>
+                    {index < items.length - 1 ? <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 text-white/15 xl:block" /> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
+              <article className="rounded-[1rem] border border-white/8 bg-black/10 p-5 sm:p-6">
+                <div className="mb-1 flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold text-white/62">Actividad de 7 días</p>
+                    <p className="mt-1 text-[0.68rem] text-white/34">Volumen enriquecido, enviado y rechazado por día.</p>
+                  </div>
+                </div>
+                <div className="mt-6">
+                  <ActivityChart data={dashboard.chart} />
+                </div>
+              </article>
+
+              <form className="rounded-[1rem] border border-[#b8d49d]/15 bg-[#1c2c22] p-5 sm:p-6" onSubmit={queueSync}>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-white">Agregar un lote</p>
+                    <p className="mt-1 text-[0.68rem] text-white/36">Enriquece antes de sincronizar.</p>
+                  </div>
+                  <Send className="h-5 w-5 text-[#b8d49d]" />
+                </div>
+
+                <label className="mt-6 block text-[0.68rem] font-semibold text-white/55">
+                  Campaña de Smartlead
+                  {loadingCampaigns ? (
+                    <div className="mt-2 flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white/45">
+                      <LoaderCircle className="h-4 w-4 animate-spin" /> Cargando campañas...
+                    </div>
+                  ) : !manualEntry && campaigns.length > 0 ? (
+                    <select
+                      value={campaignId}
+                      onChange={(event) => setCampaignId(event.target.value)}
+                      required
+                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-[#142019] px-3 text-sm text-white outline-none focus:border-[#b8d49d]/35"
+                    >
+                      {campaigns.map((campaign) => (
+                        <option key={campaign.id} value={campaign.id}>
+                          {campaign.name} · {campaign.status}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={campaignId}
+                      onChange={(event) => setCampaignId(event.target.value)}
+                      placeholder="ID de campaña"
+                      required
+                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white placeholder:text-white/25 outline-none focus:border-[#b8d49d]/35"
+                    />
+                  )}
+                </label>
+                {campaignsError ? <p className="mt-2 text-[0.65rem] text-orange-200/65">{campaignsError}</p> : null}
+                {!loadingCampaigns && campaigns.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setManualEntry((value) => !value)}
+                    className="mt-2 text-[0.65rem] text-white/38 underline decoration-dotted underline-offset-4 hover:text-white/65"
+                  >
+                    {manualEntry ? "Elegir de la lista" : "Escribir ID manualmente"}
+                  </button>
+                ) : null}
+
+                <div className="mt-5 text-[0.68rem] font-semibold text-white/55">
+                  Tamaño del lote
+                  {manualBatchSize ? (
+                    <input
+                      type="number"
+                      min={1}
+                      max={400}
+                      value={limit}
+                      onChange={(event) => setLimit(Math.min(400, Math.max(1, Number(event.target.value) || 1)))}
+                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white outline-none focus:border-[#b8d49d]/35"
+                    />
+                  ) : (
+                    <div className="mt-2 grid grid-cols-5 gap-2">
+                      {BATCH_PRESETS.map((preset) => {
+                        const disabled = preset > (queue?.availableLeads ?? 0);
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setLimit(preset)}
+                            disabled={disabled}
+                            aria-pressed={limit === preset}
+                            className={`min-h-9 rounded-[0.6rem] border px-2 text-xs font-medium ${
+                              limit === preset
+                                ? "border-[#dce9c9] bg-[#dce9c9] text-[#17231c]"
+                                : "border-white/8 bg-black/20 text-white/55 hover:border-white/16 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setManualBatchSize((value) => !value)}
+                      className="text-[0.65rem] font-normal text-white/38 underline decoration-dotted underline-offset-4 hover:text-white/65"
+                    >
+                      {manualBatchSize ? "Usar tamaños rápidos" : "Cantidad personalizada"}
+                    </button>
+                    <span className="text-[0.65rem] font-normal text-white/32">
+                      {formatNumber(queue?.availableLeads ?? 0)} disponibles
+                    </span>
+                  </div>
+                </div>
+
+                {blockingReason ? (
+                  <div className="mt-5 flex items-start gap-2 rounded-[0.75rem] border border-amber-300/12 bg-amber-300/7 px-3 py-2.5 text-[0.68rem] leading-5 text-amber-100/75">
+                    <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {blockingReason}
+                  </div>
+                ) : null}
+
+                <button
+                  type="submit"
+                  disabled={submissionBlocked}
+                  className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.75rem] bg-[#dce9c9] px-5 text-sm font-semibold text-[#17231c] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {running ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {running ? "Agregando a la cola..." : "Enriquecer y enviar"}
+                </button>
+                {notice ? (
+                  <p className={`mt-3 text-xs leading-5 ${noticeIsError ? "text-orange-200" : "text-[#dce9c9]/70"}`} aria-live="polite">
+                    {notice}
+                  </p>
+                ) : null}
+              </form>
+            </div>
+
+            <article className="rounded-[1rem] border border-white/8 bg-black/10 p-5 sm:p-6">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-white/62">Ejecuciones recientes</p>
+                  <p className="mt-1 text-[0.68rem] text-white/34">Progreso, enviados y fallos de cada lote.</p>
+                </div>
+                <p className="text-[0.65rem] text-white/28">Actualizado {formatDate(dashboard.updatedAt)}</p>
+              </div>
+              {dashboard.runs.length ? (
+                <ul className="mt-5">
+                  {dashboard.runs.slice(0, 8).map((run) => <RunRow key={run.id} run={run} />)}
+                </ul>
+              ) : (
+                <div className="mt-5 flex min-h-32 flex-col items-center justify-center rounded-[0.8rem] border border-dashed border-white/10 text-center">
+                  <Clock3 className="h-5 w-5 text-white/25" />
+                  <p className="mt-3 text-sm text-white/55">Todavía no hay ejecuciones registradas.</p>
+                  <p className="mt-1 text-[0.68rem] text-white/30">El próximo lote aparecerá aquí en tiempo real.</p>
+                </div>
+              )}
+            </article>
+          </>
+        ) : null}
       </div>
-      <button
-        type="submit"
-        disabled={running}
-        className="inline-flex min-h-12 items-center gap-2 rounded-[0.75rem] bg-[#dce9c9] px-5 text-sm font-semibold text-[#17231c] hover:bg-white disabled:opacity-60"
-      >
-        {running ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        {running ? "Queueing..." : "Exportar a Smartlead"}
-      </button>
-      {notice && (
-        <p className="text-xs leading-5 text-white/60" aria-live="polite">
-          {notice}
-        </p>
-      )}
-    </form>
+    </section>
   );
 }

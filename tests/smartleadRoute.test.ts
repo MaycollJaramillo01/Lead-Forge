@@ -1,18 +1,61 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { send, rateLimit, auth, recordSecurityEvent } = vi.hoisted(() => ({
+const {
+  send,
+  rateLimit,
+  auth,
+  recordSecurityEvent,
+  createSmartleadSyncRun,
+  attachSmartleadEvent,
+  failSmartleadRun,
+  SmartleadQueueCapacityError,
+  queue,
+} = vi.hoisted(() => {
+  const queueState = {
+    activeRuns: 1,
+    queuedLeads: 200,
+    maxActiveRuns: 2,
+    maxQueuedLeads: 400,
+    availableLeads: 200,
+    blocked: true,
+    reason: "Ya hay 2 ejecuciones activas.",
+  };
+  class QueueCapacityError extends Error {
+    queue: typeof queueState;
+    constructor(queueValue: typeof queueState) {
+      super(queueValue.reason);
+      this.queue = queueValue;
+    }
+  }
+  return {
   send: vi.fn().mockResolvedValue({ ids: ["evt_123"] }),
   rateLimit: vi.fn().mockResolvedValue({ allowed: true, count: 1 }),
   auth: vi.fn().mockResolvedValue({
     user: { id: "user-1", approved: true, role: "admin" },
   }),
   recordSecurityEvent: vi.fn().mockResolvedValue(undefined),
-}));
+  createSmartleadSyncRun: vi.fn().mockResolvedValue({
+    run: { id: "run-1" },
+    queue: queueState,
+  }),
+  attachSmartleadEvent: vi.fn().mockResolvedValue(undefined),
+  failSmartleadRun: vi.fn().mockResolvedValue(undefined),
+  SmartleadQueueCapacityError: QueueCapacityError,
+  queue: queueState,
+};
+});
 
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/inngest/client", () => ({ inngest: { send } }));
 vi.mock("@/lib/security/rate-limit", () => ({ rateLimit }));
 vi.mock("@/lib/security/audit-log", () => ({ recordSecurityEvent }));
+vi.mock("@/lib/smartlead-runs", () => ({
+  createSmartleadSyncRun,
+  attachSmartleadEvent,
+  failSmartleadRun,
+  SMARTLEAD_MAX_BATCH_SIZE: 400,
+  SmartleadQueueCapacityError,
+}));
 
 import { POST } from "@/app/api/export/smartlead/route";
 
@@ -32,6 +75,12 @@ describe("POST /api/export/smartlead", () => {
       user: { id: "user-1", approved: true, role: "admin" },
     });
     recordSecurityEvent.mockClear();
+    createSmartleadSyncRun.mockReset().mockResolvedValue({
+      run: { id: "run-1" },
+      queue,
+    });
+    attachSmartleadEvent.mockReset().mockResolvedValue(undefined);
+    failSmartleadRun.mockReset().mockResolvedValue(undefined);
   });
 
   it("queues a smartlead/sync.requested event and responds 202 immediately", async () => {
@@ -43,12 +92,14 @@ describe("POST /api/export/smartlead", () => {
       accepted: true,
       campaignId: "3742871",
       limit: 200,
+      runId: "run-1",
       eventIds: ["evt_123"],
     });
     expect(send).toHaveBeenCalledWith({
       name: "smartlead/sync.requested",
-      data: { campaignId: "3742871", limit: 200, requestedBy: "user-1" },
+      data: { runId: "run-1", campaignId: "3742871", limit: 200, requestedBy: "user-1" },
     });
+    expect(attachSmartleadEvent).toHaveBeenCalledWith("run-1", "evt_123");
   });
 
   it("rejects unauthenticated requests without queuing anything", async () => {
@@ -87,5 +138,36 @@ describe("POST /api/export/smartlead", () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ limit: 200 }) }),
     );
+  });
+
+  it("returns 409 and does not queue when the Smartlead queue is full", async () => {
+    createSmartleadSyncRun.mockRejectedValueOnce(
+      new SmartleadQueueCapacityError(queue),
+    );
+
+    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.queue).toEqual(queue);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("marks the run failed when Inngest cannot accept the event", async () => {
+    send.mockRejectedValueOnce(new Error("Inngest unavailable"));
+
+    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+
+    expect(response.status).toBe(502);
+    expect(failSmartleadRun).toHaveBeenCalledWith("run-1", "Inngest unavailable");
+  });
+
+  it("keeps the accepted response when optional event metadata cannot be stored", async () => {
+    attachSmartleadEvent.mockRejectedValueOnce(new Error("database timeout"));
+
+    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+
+    expect(response.status).toBe(202);
+    expect(failSmartleadRun).not.toHaveBeenCalled();
   });
 });
