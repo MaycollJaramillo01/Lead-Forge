@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { listSmartleadCampaigns, pushLeadsToSmartlead } from "@/lib/smartlead";
+import {
+  listSmartleadCampaigns,
+  pushLeadsToSmartlead,
+  updateExistingLeadsInSmartlead,
+} from "@/lib/smartlead";
 
 const baseLead = {
   id: "1",
@@ -96,7 +100,7 @@ describe("pushLeadsToSmartlead", () => {
         website: "https://acme.example",
         location: "Plano, TX, 75093",
         linkedin_profile: "https://linkedin.com/company/acme-roofing",
-        custom_fields: { pain_score: 82, recommended_service: "email" },
+        custom_fields: { "Pain score": 82, "Recommended service": "email" },
       },
     ]);
 
@@ -168,6 +172,36 @@ describe("pushLeadsToSmartlead", () => {
       error: "Smartlead request failed with HTTP 401",
       response: { message: "Invalid API Key" },
     });
+  });
+
+  it("finds and updates an existing lead with the exact Smartlead custom-field names", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        text: async () => JSON.stringify({
+          total_leads: "1",
+          data: [{ lead: { id: 987, email: "owner@example.com" } }],
+        }),
+      })
+      .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({ ok: true }) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await updateExistingLeadsInSmartlead({
+      campaignId: "3742871",
+      leads: [baseLead],
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![0]).toBe(
+      "https://server.smartlead.ai/api/v1/campaigns/3742871/leads/987?api_key=test-key",
+    );
+    const updateBody = JSON.parse(fetchMock.mock.calls[1]![1].body as string);
+    expect(updateBody.custom_fields).toEqual({
+      "Pain score": 82,
+      "Recommended service": "email",
+    });
+    expect(result).toMatchObject({ ok: true, processedIds: ["1"] });
   });
 });
 
