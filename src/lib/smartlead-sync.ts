@@ -1,4 +1,5 @@
 import { getSql } from "@/lib/db";
+import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
 import {
   pushLeadsToSmartlead,
   updateExistingLeadsInSmartlead,
@@ -25,17 +26,38 @@ export interface PendingSmartleadLead {
 
 export interface SmartleadBatchSummary {
   selected: number;
+  enriched: number;
+  enrichmentFailed: number;
+  enrichmentErrors: SmartleadEnrichmentFailure[];
   processed: number;
   status: number;
   syncResult: SmartleadSyncResult;
 }
+
+export interface SmartleadEnrichmentFailure {
+  id: string;
+  error: string;
+}
+
+export interface SmartleadEnrichmentResult {
+  leads: PendingSmartleadLead[];
+  failures: SmartleadEnrichmentFailure[];
+}
+
+// Two leads per step keeps PageSpeed/Hunter work inside the serverless timeout
+// while still allowing both leads to use the external providers concurrently.
+export const SMARTLEAD_ENRICHMENT_CHUNK_SIZE = 2;
 
 export async function findSmartleadPendingLeads(limit: number): Promise<PendingSmartleadLead[]> {
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const sql = getSql();
   const rows = await sql`
     SELECT l.id::text AS id,
-           l.email,
+           COALESCE(
+             NULLIF(TRIM(l.owner_email), ''),
+             NULLIF(TRIM(l.email), ''),
+             ''
+           ) AS email,
            l.owner_name,
            l.name AS company_name,
            l.website,
@@ -56,7 +78,20 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
            ) AS recommended_service,
            COALESCE(l.synced_to_smartlead, false) AS already_synced
     FROM leads l
-    WHERE NULLIF(TRIM(l.email), '') IS NOT NULL
+    WHERE (
+        COALESCE(
+          NULLIF(TRIM(l.owner_email), ''),
+          NULLIF(TRIM(l.email), '')
+        ) IS NOT NULL
+        OR (
+          NULLIF(TRIM(l.website), '') IS NOT NULL
+          AND (
+            l.enrichment_status IS DISTINCT FROM 'completed'
+            OR l.enriched_at IS NULL
+            OR l.enriched_at < NOW() - INTERVAL '7 days'
+          )
+        )
+      )
       AND (
         l.synced_to_smartlead = false
         OR l.synced_to_smartlead IS NULL
@@ -92,7 +127,20 @@ export async function countSmartleadPending(): Promise<number> {
   const rows = await sql`
     SELECT COUNT(*)::int AS c
     FROM leads l
-    WHERE NULLIF(TRIM(l.email), '') IS NOT NULL
+    WHERE (
+        COALESCE(
+          NULLIF(TRIM(l.owner_email), ''),
+          NULLIF(TRIM(l.email), '')
+        ) IS NOT NULL
+        OR (
+          NULLIF(TRIM(l.website), '') IS NOT NULL
+          AND (
+            l.enrichment_status IS DISTINCT FROM 'completed'
+            OR l.enriched_at IS NULL
+            OR l.enriched_at < NOW() - INTERVAL '7 days'
+          )
+        )
+      )
       AND (
         l.synced_to_smartlead = false
         OR l.synced_to_smartlead IS NULL
@@ -126,12 +174,60 @@ export async function markSmartleadSynced(ids: string[]): Promise<number> {
   return (updated as Array<Record<string, unknown>>).length;
 }
 
-export async function runSmartleadSyncBatch(input: {
-  campaignId: string;
-  limit: number;
-}): Promise<SmartleadBatchSummary> {
-  const pending = await findSmartleadPendingLeads(input.limit);
-  const mapLead = (lead: PendingSmartleadLead): SmartleadLeadInput => ({
+function mergeEnrichedLead(
+  lead: PendingSmartleadLead,
+  enriched: EnrichedLead,
+): PendingSmartleadLead {
+  return {
+    ...lead,
+    email: enriched.owner_email?.trim() || lead.email,
+    ownerName: enriched.owner_name?.trim() || lead.ownerName,
+    website: enriched.website?.trim() || lead.website,
+    linkedin: enriched.social_profiles.linkedin?.trim() || lead.linkedin,
+    painScore: enriched.pain_score,
+    recommendedService: enriched.recommended_service,
+  };
+}
+
+export async function enrichSmartleadLeads(
+  leads: PendingSmartleadLead[],
+): Promise<SmartleadEnrichmentResult> {
+  const enrichedLeads: PendingSmartleadLead[] = [];
+  const failures: SmartleadEnrichmentFailure[] = [];
+
+  for (let index = 0; index < leads.length; index += SMARTLEAD_ENRICHMENT_CHUNK_SIZE) {
+    const chunk = leads.slice(index, index + SMARTLEAD_ENRICHMENT_CHUNK_SIZE);
+    const settled = await Promise.allSettled(
+      chunk.map((lead) => enrichLeadById(lead.id, false)),
+    );
+    settled.forEach((result, offset) => {
+      const lead = chunk[offset]!;
+      if (result.status === "fulfilled") {
+        const enrichedLead = mergeEnrichedLead(lead, result.value);
+        if (!enrichedLead.email.trim()) {
+          failures.push({
+            id: lead.id,
+            error: "El enriquecimiento no encontró un email utilizable",
+          });
+          return;
+        }
+        enrichedLeads.push(enrichedLead);
+        return;
+      }
+      failures.push({
+        id: lead.id,
+        error: result.reason instanceof Error
+          ? result.reason.message.slice(0, 500)
+          : "No se pudo enriquecer el lead",
+      });
+    });
+  }
+
+  return { leads: enrichedLeads, failures };
+}
+
+function mapSmartleadLead(lead: PendingSmartleadLead): SmartleadLeadInput {
+  return {
     id: lead.id,
     email: lead.email,
     ownerName: lead.ownerName,
@@ -145,15 +241,40 @@ export async function runSmartleadSyncBatch(input: {
     linkedin: lead.linkedin,
     painScore: lead.painScore,
     recommendedService: lead.recommendedService,
-  });
+  };
+}
 
-  if (!pending.length) {
-    const syncResult = await pushLeadsToSmartlead({ campaignId: input.campaignId, leads: [] });
-    return { selected: 0, processed: 0, status: syncResult.status, syncResult };
+export async function syncEnrichedSmartleadLeads(input: {
+  campaignId: string;
+  selected: number;
+  leads: PendingSmartleadLead[];
+  enrichmentErrors?: SmartleadEnrichmentFailure[];
+}): Promise<SmartleadBatchSummary> {
+  const enrichmentErrors = input.enrichmentErrors ?? [];
+
+  if (!input.leads.length) {
+    const syncResult: SmartleadSyncResult = input.selected === 0
+      ? await pushLeadsToSmartlead({ campaignId: input.campaignId, leads: [] })
+      : {
+          ok: false,
+          status: 422,
+          processedIds: [],
+          error: "No leads passed enrichment; nothing was exported to Smartlead",
+          response: { enrichmentErrors },
+        };
+    return {
+      selected: input.selected,
+      enriched: 0,
+      enrichmentFailed: enrichmentErrors.length,
+      enrichmentErrors,
+      processed: 0,
+      status: syncResult.status,
+      syncResult,
+    };
   }
 
-  const newLeads = pending.filter((lead) => !lead.alreadySynced).map(mapLead);
-  const repairLeads = pending.filter((lead) => lead.alreadySynced).map(mapLead);
+  const newLeads = input.leads.filter((lead) => !lead.alreadySynced).map(mapSmartleadLead);
+  const repairLeads = input.leads.filter((lead) => lead.alreadySynced).map(mapSmartleadLead);
   const results: SmartleadSyncResult[] = [];
   if (newLeads.length) {
     results.push(await pushLeadsToSmartlead({ campaignId: input.campaignId, leads: newLeads }));
@@ -184,15 +305,31 @@ export async function runSmartleadSyncBatch(input: {
           response: results.map((result) => result.response),
         };
 
-  let processed = 0;
-  if (syncResult.processedIds.length) {
-    processed = await markSmartleadSynced(syncResult.processedIds);
-  }
+  const processed = syncResult.processedIds.length
+    ? await markSmartleadSynced(syncResult.processedIds)
+    : 0;
 
   return {
-    selected: pending.length,
+    selected: input.selected,
+    enriched: input.leads.length,
+    enrichmentFailed: enrichmentErrors.length,
+    enrichmentErrors,
     processed,
     status: syncResult.status,
     syncResult,
   };
+}
+
+export async function runSmartleadSyncBatch(input: {
+  campaignId: string;
+  limit: number;
+}): Promise<SmartleadBatchSummary> {
+  const pending = await findSmartleadPendingLeads(input.limit);
+  const enrichment = await enrichSmartleadLeads(pending);
+  return syncEnrichedSmartleadLeads({
+    campaignId: input.campaignId,
+    selected: pending.length,
+    leads: enrichment.leads,
+    enrichmentErrors: enrichment.failures,
+  });
 }

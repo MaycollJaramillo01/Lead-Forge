@@ -52,8 +52,8 @@ export default function ExportsPage() {
 
       <section className="rounded-[1.25rem] bg-[#17231c] p-6 text-white sm:p-8">
         <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">SINCRONIZACIÓN SMARTLEAD</p>
-        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Push seguro por lotes con deduplicación.</h2>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">Solo encola leads con email y no sincronizados previamente. Al confirmar respuesta HTTP 200/201, se marcan como sincronizados para evitar duplicados.</p>
+        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Enriquece primero; sincroniza después.</h2>
+        <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">Antes de enviarlos, completa el contacto del dueño, audita su web y calcula señales de dolor, prioridad y servicio recomendado. Solo los leads enriquecidos correctamente llegan a Smartlead; los fallidos quedan pendientes para reintento.</p>
         <div className="mt-6 flex flex-wrap items-center gap-5">
           <SmartleadExportButton />
         </div>
