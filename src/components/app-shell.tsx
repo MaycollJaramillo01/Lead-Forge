@@ -9,6 +9,7 @@ import {
   Map,
   Search,
   ShieldCheck,
+  TrendingUp,
   UsersRound,
 } from "lucide-react";
 
@@ -24,11 +25,23 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppShell({ children, isAdmin = false }: { children: React.ReactNode; isAdmin?: boolean }) {
+export function AppShell({
+  children,
+  isAdmin = false,
+  isOwner = false,
+}: {
+  children: React.ReactNode;
+  isAdmin?: boolean;
+  isOwner?: boolean;
+}) {
   const pathname = usePathname();
-  const desktopNav = isAdmin
-    ? [...NAV, { href: "/admin", label: "Admin", mobileLabel: "Admin", hint: "Usuarios y salud", icon: ShieldCheck }]
-    : NAV;
+  let desktopNav = NAV;
+  if (isOwner) {
+    desktopNav = [...desktopNav, { href: "/stats", label: "Estadísticas", mobileLabel: "Stats", hint: "Solo tú — meta 2K/día", icon: TrendingUp }];
+  }
+  if (isAdmin) {
+    desktopNav = [...desktopNav, { href: "/admin", label: "Admin", mobileLabel: "Admin", hint: "Usuarios y salud", icon: ShieldCheck }];
+  }
   const current = desktopNav.find((item) => isActive(pathname, item.href)) ?? NAV[0];
 
   return (
