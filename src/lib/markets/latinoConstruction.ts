@@ -42,13 +42,23 @@ const EXPLICIT_AUDIENCE_SIGNALS = [
   "hablamos espanol",
 ] as const;
 
+// Spans the full industry list (src/lib/industry/map.ts), not just
+// construction: findLatinoAudienceSignal runs for every discovered lead now,
+// so a plumber, a bakery and a quinceañera photographer all get checked.
 const SPANISH_TRADE_SIGNALS = [
-  "construccion",
-  "contratista",
-  "remodelacion",
-  "techado",
-  "plomeria",
-  "pintura",
+  // Construction / home trades
+  "construccion", "contratista", "remodelacion", "techado", "plomeria", "pintura",
+  "jardineria", "jardinero", "pisos",
+  // Cleaning / auto
+  "limpieza", "limpiadores", "taller mecanico", "mecanica", "mecanico", "llantera", "llantas",
+  // Food & retail storefronts
+  "panaderia", "carniceria", "mercado latino", "abarrotes", "muebleria", "joyeria", "boutique",
+  // Personal care
+  "salon de belleza", "peluqueria", "estetica", "barberia",
+  // Community services
+  "envios", "remesas", "notario", "impuestos", "guarderia", "cuidado de ninos",
+  "floreria", "fotografia", "fotografo", "mudanza", "mudanzas",
+  "autos usados", "carros usados", "lote de carros",
 ] as const;
 
 /**
