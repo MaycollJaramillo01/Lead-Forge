@@ -1,4 +1,9 @@
 import { getSql } from "@/lib/db";
+import {
+  SMARTLEAD_AUTO_ENRICH_BATCH_SIZE,
+  SMARTLEAD_AUTO_ENRICH_INTERVAL_MINUTES,
+  SMARTLEAD_READY_TARGET,
+} from "@/lib/smartlead-readiness";
 
 export const SMARTLEAD_MAX_ACTIVE_RUNS = 2;
 export const SMARTLEAD_MAX_QUEUED_LEADS = 400;
@@ -19,6 +24,7 @@ export type SmartleadRunStatus =
 export interface SmartleadQueueState {
   activeRuns: number;
   queuedLeads: number;
+  readyLeads: number;
   maxActiveRuns: number;
   maxQueuedLeads: number;
   availableLeads: number;
@@ -44,6 +50,12 @@ export interface SmartleadRunRecord {
 
 export interface SmartleadDashboard {
   queue: SmartleadQueueState;
+  automation: {
+    enabled: boolean;
+    targetReadyLeads: number;
+    batchSize: number;
+    intervalMinutes: number;
+  };
   totals: {
     pendingLeads: number;
     enrichingNow: number;
@@ -97,22 +109,35 @@ async function expireStaleRuns() {
 function queueStateFromRow(row: Record<string, unknown>): SmartleadQueueState {
   const activeRuns = numberValue(row.active_runs);
   const queuedLeads = numberValue(row.queued_leads);
-  const availableLeads = Math.max(0, SMARTLEAD_MAX_QUEUED_LEADS - queuedLeads);
+  const readyLeads = numberValue(row.ready_leads);
+  const availableLeads = Math.max(
+    0,
+    Math.min(
+      SMARTLEAD_MAX_QUEUED_LEADS - queuedLeads,
+      readyLeads - queuedLeads,
+    ),
+  );
   const blockedByRuns = activeRuns >= SMARTLEAD_MAX_ACTIVE_RUNS;
   const blockedByVolume = queuedLeads >= SMARTLEAD_MAX_QUEUED_LEADS;
+  const blockedByInventory = availableLeads === 0;
   const reason = blockedByRuns
     ? `Ya hay ${activeRuns} ejecuciones activas. Espera a que una termine.`
     : blockedByVolume
       ? `La cola alcanzó su capacidad de ${SMARTLEAD_MAX_QUEUED_LEADS} leads.`
-      : null;
+      : blockedByInventory
+        ? queuedLeads > 0
+          ? "Todos los leads enriquecidos disponibles ya están reservados en la cola."
+          : "Aún no hay leads enriquecidos listos. El abastecimiento automático sigue trabajando."
+        : null;
 
   return {
     activeRuns,
     queuedLeads,
+    readyLeads,
     maxActiveRuns: SMARTLEAD_MAX_ACTIVE_RUNS,
     maxQueuedLeads: SMARTLEAD_MAX_QUEUED_LEADS,
     availableLeads,
-    blocked: blockedByRuns || blockedByVolume,
+    blocked: blockedByRuns || blockedByVolume || blockedByInventory,
     reason,
   };
 }
@@ -120,18 +145,39 @@ function queueStateFromRow(row: Record<string, unknown>): SmartleadQueueState {
 async function readQueueState(): Promise<SmartleadQueueState> {
   const sql = getSql();
   const rows = await sql`
-    SELECT COUNT(*)::int AS active_runs,
-           COALESCE(SUM(
-             GREATEST(
-               CASE
-                 WHEN selected_count > 0 THEN selected_count
-                 ELSE requested_count
-               END - sent_count - enrichment_failed_count,
-               0
-             )
-           ), 0)::int AS queued_leads
-    FROM smartlead_sync_runs
-    WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+    SELECT
+      (
+        SELECT COUNT(*)::int
+        FROM smartlead_sync_runs
+        WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+      ) AS active_runs,
+      (
+        SELECT COALESCE(SUM(
+          GREATEST(
+            CASE
+              WHEN selected_count > 0 THEN selected_count
+              ELSE requested_count
+            END - sent_count - enrichment_failed_count,
+            0
+          )
+        ), 0)::int
+        FROM smartlead_sync_runs
+        WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+      ) AS queued_leads,
+      (
+        SELECT COUNT(*)::int
+        FROM leads l
+        WHERE COALESCE(l.synced_to_smartlead, false) = false
+          AND l.enrichment_status = 'completed'
+          AND l.enriched_at >= NOW() - INTERVAL '7 days'
+          AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+          AND COALESCE(
+                NULLIF(TRIM(l.owner_email), ''),
+                NULLIF(TRIM(l.email), '')
+              ) IS NOT NULL
+          AND COALESCE(l.pain_score, 0) > 0
+          AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
+      ) AS ready_leads
   `;
   return queueStateFromRow((rows as Array<Record<string, unknown>>)[0] ?? {});
 }
@@ -225,20 +271,33 @@ export async function createSmartleadSyncRun(input: {
     `;
 
     const run = mapRun((rows as Array<Record<string, unknown>>)[0] ?? {});
+    const activeRuns = queue.activeRuns + 1;
+    const queuedLeads = queue.queuedLeads + input.requestedCount;
+    const availableLeads = Math.max(
+      0,
+      Math.min(
+        SMARTLEAD_MAX_QUEUED_LEADS - queuedLeads,
+        queue.readyLeads - queuedLeads,
+      ),
+    );
+    const blockedByRuns = activeRuns >= SMARTLEAD_MAX_ACTIVE_RUNS;
+    const blockedByVolume = queuedLeads >= SMARTLEAD_MAX_QUEUED_LEADS;
+    const blockedByInventory = availableLeads === 0;
     return {
       run,
       queue: {
         ...queue,
-        activeRuns: queue.activeRuns + 1,
-        queuedLeads: queue.queuedLeads + input.requestedCount,
-        availableLeads: Math.max(0, queue.availableLeads - input.requestedCount),
-        blocked: queue.activeRuns + 1 >= SMARTLEAD_MAX_ACTIVE_RUNS
-          || queue.queuedLeads + input.requestedCount >= SMARTLEAD_MAX_QUEUED_LEADS,
-        reason: queue.activeRuns + 1 >= SMARTLEAD_MAX_ACTIVE_RUNS
-          ? `Ya hay ${queue.activeRuns + 1} ejecuciones activas. Espera a que una termine.`
-          : queue.queuedLeads + input.requestedCount >= SMARTLEAD_MAX_QUEUED_LEADS
+        activeRuns,
+        queuedLeads,
+        availableLeads,
+        blocked: blockedByRuns || blockedByVolume || blockedByInventory,
+        reason: blockedByRuns
+          ? `Ya hay ${activeRuns} ejecuciones activas. Espera a que una termine.`
+          : blockedByVolume
             ? `La cola alcanzó su capacidad de ${SMARTLEAD_MAX_QUEUED_LEADS} leads.`
-            : null,
+            : blockedByInventory
+              ? "Todos los leads enriquecidos disponibles ya están reservados en la cola."
+              : null,
       },
     };
   } finally {
@@ -259,12 +318,19 @@ export async function attachSmartleadEvent(runId: string, eventId: string | null
   `;
 }
 
-export async function startSmartleadRun(runId: string, selectedCount: number) {
+export async function startSmartleadRun(
+  runId: string,
+  selectedCount: number,
+  readyCount = selectedCount,
+  rejectedCount = 0,
+) {
   const sql = getSql();
   await sql`
     UPDATE smartlead_sync_runs
-    SET status = 'enriching',
+    SET status = 'sending',
         selected_count = ${selectedCount},
+        enriched_count = ${readyCount},
+        enrichment_failed_count = ${rejectedCount},
         started_at = COALESCE(started_at, NOW()),
         updated_at = NOW()
     WHERE id = ${runId}::uuid
@@ -354,46 +420,49 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
     readQueueState(),
     sql`
       SELECT
-        (
-          SELECT COUNT(*)::int
-          FROM leads l
-          WHERE (
-              COALESCE(NULLIF(TRIM(l.owner_email), ''), NULLIF(TRIM(l.email), '')) IS NOT NULL
-              OR (
-                NULLIF(TRIM(l.website), '') IS NOT NULL
-                AND (
-                  l.enrichment_status IS DISTINCT FROM 'completed'
-                  OR l.enriched_at IS NULL
-                  OR l.enriched_at < NOW() - INTERVAL '7 days'
-                )
-              )
-            )
-            AND (
-              l.synced_to_smartlead = false
-              OR l.synced_to_smartlead IS NULL
-              OR COALESCE(l.pain_score, 0) = 0
-              OR NULLIF(TRIM(l.recommended_service), '') IS NULL
-            )
-        ) AS pending_leads,
-        (
-          SELECT COUNT(*)::int FROM leads WHERE synced_to_smartlead = true
-        ) AS sent_total,
-        COALESCE(SUM(enriched_count) FILTER (
-          WHERE created_at >= NOW() - INTERVAL '24 hours'
-        ), 0)::int AS enriched_24h,
-        COALESCE(SUM(sent_count) FILTER (
-          WHERE created_at >= NOW() - INTERVAL '24 hours'
-        ), 0)::int AS sent_24h,
-        COALESCE(SUM(enrichment_failed_count) FILTER (
-          WHERE created_at >= NOW() - INTERVAL '24 hours'
-        ), 0)::int AS failed_24h,
-        COALESCE(SUM(GREATEST(selected_count - enriched_count - enrichment_failed_count, 0)) FILTER (
-          WHERE status = 'enriching'
-        ), 0)::int AS enriching_now,
-        COALESCE(SUM(GREATEST(enriched_count - sent_count, 0)) FILTER (
-          WHERE status = ANY(${ACTIVE_STATUSES}::text[])
-        ), 0)::int AS ready_to_send
-      FROM smartlead_sync_runs
+        COUNT(*) FILTER (
+          WHERE COALESCE(l.synced_to_smartlead, false) = false
+            AND NOT COALESCE((
+              l.enrichment_status = 'completed'
+              AND l.enriched_at >= NOW() - INTERVAL '7 days'
+              AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+              AND COALESCE(
+                    NULLIF(TRIM(l.owner_email), ''),
+                    NULLIF(TRIM(l.email), '')
+                  ) IS NOT NULL
+              AND COALESCE(l.pain_score, 0) > 0
+              AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
+            ), false)
+        )::int AS pending_leads,
+        COUNT(*) FILTER (WHERE l.synced_to_smartlead = true)::int AS sent_total,
+        COUNT(*) FILTER (
+          WHERE l.enrichment_status = 'completed'
+            AND l.enriched_at >= NOW() - INTERVAL '24 hours'
+        )::int AS enriched_24h,
+        COUNT(*) FILTER (
+          WHERE l.smartlead_synced_at >= NOW() - INTERVAL '24 hours'
+        )::int AS sent_24h,
+        COUNT(*) FILTER (
+          WHERE l.enrichment_status = 'failed'
+            AND l.updated_at >= NOW() - INTERVAL '24 hours'
+        )::int AS failed_24h,
+        COUNT(*) FILTER (
+          WHERE COALESCE(l.synced_to_smartlead, false) = false
+            AND l.enrichment_status = 'processing'
+        )::int AS enriching_now,
+        COUNT(*) FILTER (
+          WHERE COALESCE(l.synced_to_smartlead, false) = false
+            AND l.enrichment_status = 'completed'
+            AND l.enriched_at >= NOW() - INTERVAL '7 days'
+            AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+            AND COALESCE(
+                  NULLIF(TRIM(l.owner_email), ''),
+                  NULLIF(TRIM(l.email), '')
+                ) IS NOT NULL
+            AND COALESCE(l.pain_score, 0) > 0
+            AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
+        )::int AS ready_to_send
+      FROM leads l
     `,
     sql`
       WITH days AS (
@@ -402,16 +471,35 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
           date_trunc('day', NOW()),
           INTERVAL '1 day'
         ) AS day
+      ),
+      enriched AS (
+        SELECT date_trunc('day', enriched_at) AS day, COUNT(*)::int AS count
+        FROM leads
+        WHERE enrichment_status = 'completed'
+          AND enriched_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
+        GROUP BY 1
+      ),
+      sent AS (
+        SELECT date_trunc('day', smartlead_synced_at) AS day, COUNT(*)::int AS count
+        FROM leads
+        WHERE smartlead_synced_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
+        GROUP BY 1
+      ),
+      failed AS (
+        SELECT date_trunc('day', updated_at) AS day, COUNT(*)::int AS count
+        FROM leads
+        WHERE enrichment_status = 'failed'
+          AND updated_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
+        GROUP BY 1
       )
       SELECT TO_CHAR(days.day, 'YYYY-MM-DD') AS day,
-             COALESCE(SUM(r.enriched_count), 0)::int AS enriched,
-             COALESCE(SUM(r.sent_count), 0)::int AS sent,
-             COALESCE(SUM(r.enrichment_failed_count), 0)::int AS failed
+             COALESCE(enriched.count, 0)::int AS enriched,
+             COALESCE(sent.count, 0)::int AS sent,
+             COALESCE(failed.count, 0)::int AS failed
       FROM days
-      LEFT JOIN smartlead_sync_runs r
-        ON r.created_at >= days.day
-       AND r.created_at < days.day + INTERVAL '1 day'
-      GROUP BY days.day
+      LEFT JOIN enriched ON enriched.day = days.day
+      LEFT JOIN sent ON sent.day = days.day
+      LEFT JOIN failed ON failed.day = days.day
       ORDER BY days.day ASC
     `,
     sql`
@@ -437,6 +525,12 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
   const totals = (totalsRows as Array<Record<string, unknown>>)[0] ?? {};
   return {
     queue,
+    automation: {
+      enabled: true,
+      targetReadyLeads: SMARTLEAD_READY_TARGET,
+      batchSize: SMARTLEAD_AUTO_ENRICH_BATCH_SIZE,
+      intervalMinutes: SMARTLEAD_AUTO_ENRICH_INTERVAL_MINUTES,
+    },
     totals: {
       pendingLeads: numberValue(totals.pending_leads),
       enrichingNow: numberValue(totals.enriching_now),

@@ -14,6 +14,7 @@ const {
   const queueState = {
     activeRuns: 1,
     queuedLeads: 200,
+    readyLeads: 500,
     maxActiveRuns: 2,
     maxQueuedLeads: 400,
     availableLeads: 200,

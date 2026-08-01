@@ -14,11 +14,18 @@ const dashboard = {
   queue: {
     activeRuns: 1,
     queuedLeads: 200,
+    readyLeads: 500,
     maxActiveRuns: 2,
     maxQueuedLeads: 400,
     availableLeads: 200,
     blocked: false,
     reason: null,
+  },
+  automation: {
+    enabled: true,
+    targetReadyLeads: 500,
+    batchSize: 20,
+    intervalMinutes: 10,
   },
   totals: {
     pendingLeads: 22_979,

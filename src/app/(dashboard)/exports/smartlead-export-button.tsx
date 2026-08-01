@@ -19,6 +19,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 interface SmartleadQueueState {
   activeRuns: number;
   queuedLeads: number;
+  readyLeads: number;
   maxActiveRuns: number;
   maxQueuedLeads: number;
   availableLeads: number;
@@ -44,6 +45,12 @@ interface SmartleadRun {
 
 interface SmartleadDashboard {
   queue: SmartleadQueueState;
+  automation: {
+    enabled: boolean;
+    targetReadyLeads: number;
+    batchSize: number;
+    intervalMinutes: number;
+  };
   totals: {
     pendingLeads: number;
     enrichingNow: number;
@@ -229,7 +236,7 @@ function RunRow({ run }: { run: SmartleadRun }) {
       </div>
       <div>
         <div className="mb-2 flex items-center justify-between gap-3 text-[0.65rem] text-white/40">
-          <span>{formatNumber(processed)} enriquecidos/revisados</span>
+          <span>{formatNumber(processed)} listos validados</span>
           <span>{progress}%</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
@@ -327,6 +334,12 @@ export function SmartleadExportButton() {
     return () => window.clearInterval(intervalId);
   }, [loadDashboard]);
 
+  useEffect(() => {
+    const availableLeads = dashboard?.queue.availableLeads;
+    if (!availableLeads || availableLeads < 1) return;
+    setLimit((current) => Math.min(current, availableLeads));
+  }, [dashboard?.queue.availableLeads]);
+
   const queue = dashboard?.queue;
   const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
   const limitTooLarge = queue ? limit > queue.availableLeads : true;
@@ -338,7 +351,7 @@ export function SmartleadExportButton() {
     || limitTooLarge;
   const blockingReason = queue?.reason
     ?? (limitTooLarge && queue
-      ? `Este lote no cabe: quedan ${formatNumber(queue.availableLeads)} espacios.`
+      ? `Este lote no cabe: hay ${formatNumber(queue.availableLeads)} leads listos disponibles.`
       : null);
 
   async function queueSync(event: FormEvent<HTMLFormElement>) {
@@ -381,14 +394,18 @@ export function SmartleadExportButton() {
               queue?.blocked ? "bg-amber-300/12 text-amber-200" : "bg-[#b8d49d]/12 text-[#dce9c9]"
             }`}>
               <span className={`h-1.5 w-1.5 rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`} />
-              {queue?.blocked ? "Cola protegida" : "Operativo"}
+              {queue?.blocked
+                ? queue.readyLeads <= queue.queuedLeads
+                  ? "Reponiendo inventario"
+                  : "Cola protegida"
+                : "Abastecimiento automático"}
             </span>
           </div>
           <h2 className="mt-3 max-w-3xl font-display text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">
-            Del enriquecimiento al envío, sin puntos ciegos.
+            Enriquece primero. Envía solo cuando está listo.
           </h2>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-white/50">
-            Supervisa cada lote, detecta fallos y evita saturar la cola antes de que los contactos lleguen a Smartlead.
+            El sistema repone el inventario en segundo plano. Cada envío usa únicamente leads enriquecidos, verificados y listos para Smartlead.
           </p>
         </div>
         <button
@@ -420,13 +437,13 @@ export function SmartleadExportButton() {
                 <div className="relative flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-white/48">
-                      <Activity className="h-4 w-4 text-[#b8d49d]" /> Capacidad de la cola
+                      <Activity className="h-4 w-4 text-[#b8d49d]" /> Inventario enriquecido
                     </div>
                     <p className="mt-4 font-display text-5xl font-semibold tracking-[-0.065em]">
-                      {formatNumber(queue?.queuedLeads ?? 0)}
-                      <span className="ml-2 text-xl tracking-[-0.02em] text-white/28">/ {formatNumber(queue?.maxQueuedLeads ?? 0)}</span>
+                      {formatNumber(queue?.readyLeads ?? 0)}
+                      <span className="ml-2 text-xl tracking-[-0.02em] text-white/28">/ {formatNumber(dashboard.automation.targetReadyLeads)}</span>
                     </p>
-                    <p className="mt-2 text-xs text-white/42">leads reservados entre enriquecimiento y envío</p>
+                    <p className="mt-2 text-xs text-white/42">leads completos y disponibles antes de cualquier envío</p>
                   </div>
                   <div className={`rounded-[0.85rem] border px-4 py-3 ${
                     queue?.blocked
@@ -437,20 +454,23 @@ export function SmartleadExportButton() {
                     <p className="mt-1 font-display text-2xl font-semibold">
                       {queue?.activeRuns ?? 0}<span className="text-sm text-white/30"> / {queue?.maxActiveRuns ?? 0}</span>
                     </p>
+                    <p className="mt-1 text-[0.62rem] text-white/34">{formatNumber(queue?.queuedLeads ?? 0)} leads reservados</p>
                   </div>
                 </div>
                 <div className="relative mt-6">
                   <div className="h-2 overflow-hidden rounded-full bg-black/25">
                     <div
                       className={`h-full rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`}
-                      style={{ width: `${Math.min(100, ((queue?.queuedLeads ?? 0) / Math.max(queue?.maxQueuedLeads ?? 1, 1)) * 100)}%` }}
+                      style={{ width: `${Math.min(100, ((queue?.readyLeads ?? 0) / Math.max(dashboard.automation.targetReadyLeads, 1)) * 100)}%` }}
                     />
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[0.68rem]">
                     <span className={queue?.blocked ? "text-amber-200" : "text-[#dce9c9]/70"}>
-                      {queue?.blocked ? queue.reason : "Hay capacidad para una nueva ejecución."}
+                      {queue?.blocked
+                        ? queue.reason
+                        : `Reposición automática cada ${dashboard.automation.intervalMinutes} minutos.`}
                     </span>
-                    <span className="text-white/34">{formatNumber(queue?.availableLeads ?? 0)} espacios libres</span>
+                    <span className="text-white/34">{formatNumber(queue?.availableLeads ?? 0)} listos sin reservar</span>
                   </div>
                 </div>
               </article>
@@ -458,7 +478,7 @@ export function SmartleadExportButton() {
               <div className="grid grid-cols-2 gap-4">
                 <MetricCard label="Enriquecidos" value={dashboard.totals.enriched24h} detail="últimas 24 horas" icon={Sparkles} />
                 <MetricCard label="En Smartlead" value={dashboard.totals.sent24h} detail="últimas 24 horas" icon={Send} />
-                <MetricCard label="Pendientes" value={dashboard.totals.pendingLeads} detail="inventario disponible" icon={DatabaseZap} />
+                <MetricCard label="Pendientes" value={dashboard.totals.pendingLeads} detail="por enriquecer" icon={DatabaseZap} />
                 <MetricCard label="Fallidos" value={dashboard.totals.failed24h} detail="últimas 24 horas" icon={XCircle} />
               </div>
             </div>
@@ -471,9 +491,9 @@ export function SmartleadExportButton() {
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {[
                   { label: "Pendientes", value: dashboard.totals.pendingLeads, icon: DatabaseZap },
-                  { label: "En cola", value: dashboard.queue.queuedLeads, icon: Clock3 },
                   { label: "Enriqueciendo", value: dashboard.totals.enrichingNow, icon: Sparkles },
                   { label: "Listos para enviar", value: dashboard.totals.readyToSend, icon: ShieldCheck },
+                  { label: "En cola", value: dashboard.queue.queuedLeads, icon: Clock3 },
                   { label: "Enviados · 24h", value: dashboard.totals.sent24h, icon: CheckCircle2 },
                 ].map(({ label, value, icon: Icon }, index, items) => (
                   <div key={label} className="flex items-center gap-3">
@@ -506,8 +526,8 @@ export function SmartleadExportButton() {
               <form className="rounded-[1rem] border border-[#b8d49d]/15 bg-[#1c2c22] p-5 sm:p-6" onSubmit={queueSync}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold text-white">Agregar un lote</p>
-                    <p className="mt-1 text-[0.68rem] text-white/36">Enriquece antes de sincronizar.</p>
+                    <p className="text-xs font-semibold text-white">Enviar desde inventario</p>
+                    <p className="mt-1 text-[0.68rem] text-white/36">Este envío no ejecuta enriquecimiento.</p>
                   </div>
                   <Send className="h-5 w-5 text-[#b8d49d]" />
                 </div>
@@ -558,9 +578,12 @@ export function SmartleadExportButton() {
                     <input
                       type="number"
                       min={1}
-                      max={400}
+                      max={Math.max(1, Math.min(400, queue?.availableLeads ?? 400))}
                       value={limit}
-                      onChange={(event) => setLimit(Math.min(400, Math.max(1, Number(event.target.value) || 1)))}
+                      onChange={(event) => setLimit(Math.min(
+                        Math.max(1, Math.min(400, queue?.availableLeads ?? 400)),
+                        Math.max(1, Number(event.target.value) || 1),
+                      ))}
                       className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white outline-none focus:border-[#b8d49d]/35"
                     />
                   ) : (
@@ -612,7 +635,7 @@ export function SmartleadExportButton() {
                   className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.75rem] bg-[#dce9c9] px-5 text-sm font-semibold text-[#17231c] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {running ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {running ? "Agregando a la cola..." : "Enriquecer y enviar"}
+                  {running ? "Agregando a la cola..." : "Enviar leads listos"}
                 </button>
                 {notice ? (
                   <p className={`mt-3 text-xs leading-5 ${noticeIsError ? "text-orange-200" : "text-[#dce9c9]/70"}`} aria-live="polite">

@@ -21,6 +21,16 @@ describe("public email extraction", () => {
     `;
     expect(extractPublicEmails(html)).toEqual(["contacto@roofingco.com"]);
   });
+
+  it("decodes Cloudflare-protected business emails", () => {
+    const html = '<a class="__cf_email__" data-cfemail="7b12151d143b0914141d12151c181455181416">protected</a>';
+    expect(extractPublicEmails(html)).toEqual(["info@roofingco.com"]);
+  });
+
+  it("extracts conservatively obfuscated public emails", () => {
+    const html = "<p>ventas [arroba] roofingco [punto] com</p>";
+    expect(extractPublicEmails(html)).toEqual(["ventas@roofingco.com"]);
+  });
 });
 
 describe("WhatsApp contact inspection", () => {

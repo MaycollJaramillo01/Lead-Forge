@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { sql, enrichLeadById, pushLeadsToSmartlead, updateExistingLeadsInSmartlead } = vi.hoisted(() => ({
+const { sql, pushLeadsToSmartlead, updateExistingLeadsInSmartlead } = vi.hoisted(() => ({
   sql: vi.fn(),
-  enrichLeadById: vi.fn(),
   pushLeadsToSmartlead: vi.fn(),
   updateExistingLeadsInSmartlead: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
-vi.mock("@/lib/lead-enrichment", () => ({ enrichLeadById }));
 vi.mock("@/lib/smartlead", () => ({ pushLeadsToSmartlead, updateExistingLeadsInSmartlead }));
 
 import { countSmartleadPending, runSmartleadSyncBatch } from "@/lib/smartlead-sync";
@@ -30,43 +28,15 @@ const pendingRow = {
   already_synced: false,
 };
 
-function enrichedLead(overrides: Record<string, unknown> = {}) {
-  return {
-    id: "221400",
-    name: "Acme Roofing",
-    website: "https://acme.example",
-    page_speed_issues: [],
-    tech_stack: [],
-    social_profiles: { linkedin: "https://linkedin.com/company/acme-roofing" },
-    pain_score: 75,
-    pain_signals: ["Web lenta"],
-    recommended_service: "email",
-    priority: "high",
-    enriched_at: new Date("2026-07-31T12:00:00.000Z"),
-    enrichment_status: "completed",
-    ...overrides,
-  };
-}
-
 describe("runSmartleadSyncBatch", () => {
   beforeEach(() => {
     sql.mockReset();
-    enrichLeadById.mockReset();
     pushLeadsToSmartlead.mockReset();
     updateExistingLeadsInSmartlead.mockReset();
-    enrichLeadById.mockResolvedValue(enrichedLead());
   });
 
-  it("enriches leads and exports the improved contact and audit fields", async () => {
-    sql.mockResolvedValueOnce([{ ...pendingRow, email: "" }]);
-    enrichLeadById.mockResolvedValueOnce(enrichedLead({
-      owner_email: "jane.owner@acme.example",
-      owner_name: "Jane Owner",
-      website: "https://www.acme.example",
-      social_profiles: { linkedin: "https://linkedin.com/in/jane-owner" },
-      pain_score: 91,
-      recommended_service: "Optimización de velocidad web",
-    }));
+  it("exports existing scraped fields without running contact or website enrichment", async () => {
+    sql.mockResolvedValueOnce([pendingRow]);
     pushLeadsToSmartlead.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -82,22 +52,21 @@ describe("runSmartleadSyncBatch", () => {
       leads: [
         {
           id: "221400",
-          email: "jane.owner@acme.example",
-          ownerName: "Jane Owner",
+          email: "owner@example.com",
+          ownerName: "Jane Doe",
           companyName: "Acme Roofing",
-          website: "https://www.acme.example",
+          website: "https://acme.example",
           phone: "+19726274828",
           city: "Plano",
           region: "TX",
           postalCode: "75093",
           country: "US",
-          linkedin: "https://linkedin.com/in/jane-owner",
-          painScore: 91,
-          recommendedService: "Optimización de velocidad web",
+          linkedin: "https://linkedin.com/company/acme-roofing",
+          painScore: 75,
+          recommendedService: "email",
         },
       ],
     });
-    expect(enrichLeadById).toHaveBeenCalledWith("221400", false);
     expect(summary).toEqual({
       selected: 1,
       enriched: 1,
@@ -122,10 +91,6 @@ describe("runSmartleadSyncBatch", () => {
       recommended_service: "ads",
       already_synced: true,
     }]);
-    enrichLeadById.mockResolvedValueOnce(enrichedLead({
-      pain_score: 100,
-      recommended_service: "ads",
-    }));
     updateExistingLeadsInSmartlead.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -187,18 +152,14 @@ describe("runSmartleadSyncBatch", () => {
       syncResult: expect.any(Object),
     });
     expect(pushLeadsToSmartlead).toHaveBeenCalledWith({ campaignId: "3742871", leads: [] });
-    expect(enrichLeadById).not.toHaveBeenCalled();
     expect(sql).toHaveBeenCalledTimes(1);
   });
 
-  it("skips only the lead whose enrichment failed and exports the rest", async () => {
+  it("defensively skips only a selected row whose stored email is empty", async () => {
     sql.mockResolvedValueOnce([
       pendingRow,
-      { ...pendingRow, id: "221401", email: "second@example.com" },
+      { ...pendingRow, id: "221401", email: "" },
     ]);
-    enrichLeadById
-      .mockResolvedValueOnce(enrichedLead())
-      .mockRejectedValueOnce(new Error("Hunter rate limit reached"));
     pushLeadsToSmartlead.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -218,13 +179,15 @@ describe("runSmartleadSyncBatch", () => {
       enriched: 1,
       enrichmentFailed: 1,
       processed: 1,
-      enrichmentErrors: [{ id: "221401", error: "Hunter rate limit reached" }],
+      enrichmentErrors: [{
+        id: "221401",
+        error: "El lead scrapeado no tiene un email utilizable",
+      }],
     });
   });
 
-  it("exports nothing when every selected lead fails enrichment", async () => {
-    sql.mockResolvedValueOnce([pendingRow]);
-    enrichLeadById.mockRejectedValueOnce(new Error("PageSpeed unavailable"));
+  it("exports nothing when every selected row lacks a stored email", async () => {
+    sql.mockResolvedValueOnce([{ ...pendingRow, email: "" }]);
 
     const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
 
@@ -244,9 +207,8 @@ describe("runSmartleadSyncBatch", () => {
     expect(sql).toHaveBeenCalledTimes(1);
   });
 
-  it("does not export an enriched lead when no usable email was found", async () => {
+  it("does not export a scraped lead when its stored email is unusable", async () => {
     sql.mockResolvedValueOnce([{ ...pendingRow, email: "" }]);
-    enrichLeadById.mockResolvedValueOnce(enrichedLead({ owner_email: undefined }));
 
     const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
 
@@ -259,7 +221,7 @@ describe("runSmartleadSyncBatch", () => {
       status: 422,
       enrichmentErrors: [{
         id: "221400",
-        error: "El enriquecimiento no encontró un email utilizable",
+        error: "El lead scrapeado no tiene un email utilizable",
       }],
     });
   });
@@ -277,5 +239,13 @@ describe("countSmartleadPending", () => {
 
     expect(count).toBe(362);
     expect(sql).toHaveBeenCalledTimes(1);
+    const query = (sql.mock.calls[0]?.[0] as TemplateStringsArray).join(" ");
+    expect(query).toContain("l.owner_email");
+    expect(query).toContain("l.email");
+    expect(query).toContain("l.enrichment_status = 'completed'");
+    expect(query).toContain("l.enriched_at");
+    expect(query).toContain("l.pain_score");
+    expect(query).toContain("l.recommended_service");
+    expect(query).not.toContain("l.website");
   });
 });

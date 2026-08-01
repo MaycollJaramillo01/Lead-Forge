@@ -5,7 +5,26 @@ import { resolvePublicHttpTarget } from "@/lib/security/public-url";
 
 const MAX_HTML_BYTES = 2_000_000;
 const MAX_PAGES = 4;
+const MAX_DEEP_PAGES = 7;
+const MAX_THOROUGH_PAGES = 12;
 const CONTACT_HINT = /(?:contact|contacto|about|nosotros|acerca|support|soporte)/i;
+const DEEP_CONTACT_HINT = /(?:contact|contacto|about|nosotros|acerca|support|soporte|team|staff|leadership|privacy|policy|legal|empresa|quienes|equipo)/i;
+const COMMON_CONTACT_PATHS = [
+  "/contact",
+  "/contact-us",
+  "/contacto",
+  "/get-a-quote",
+  "/request-a-quote",
+  "/free-estimate",
+  "/estimate",
+  "/about",
+  "/about-us",
+  "/nosotros",
+  "/team",
+  "/our-team",
+  "/staff",
+  "/privacy-policy",
+] as const;
 const EMAIL_PATTERN = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+/gi;
 const GENERIC_PREFIXES = [
   "contact",
@@ -31,6 +50,11 @@ export interface PublicEmailDiscovery {
   pagesScanned: string[];
 }
 
+export interface PublicEmailDiscoveryOptions {
+  deep?: boolean;
+  thorough?: boolean;
+}
+
 function normalizeEmail(value: string): string | null {
   const email = value
     .trim()
@@ -51,6 +75,16 @@ function normalizeEmail(value: string): string | null {
   return email;
 }
 
+function decodeCloudflareEmail(value: string): string | null {
+  if (!/^[a-f0-9]+$/i.test(value) || value.length < 4 || value.length % 2 !== 0) return null;
+  const key = Number.parseInt(value.slice(0, 2), 16);
+  let decoded = "";
+  for (let index = 2; index < value.length; index += 2) {
+    decoded += String.fromCharCode(Number.parseInt(value.slice(index, index + 2), 16) ^ key);
+  }
+  return normalizeEmail(decoded);
+}
+
 /** Extracts only emails explicitly present in public HTML or mailto links. */
 export function extractPublicEmails(html: string): string[] {
   const $ = cheerio.load(html);
@@ -61,8 +95,26 @@ export function extractPublicEmails(html: string): string[] {
     if (email) found.add(email);
   });
 
+  $("[data-cfemail]").each((_index, element) => {
+    const email = decodeCloudflareEmail($(element).attr("data-cfemail") ?? "");
+    if (email) found.add(email);
+  });
+
+  $('a[href*="/cdn-cgi/l/email-protection#"]').each((_index, element) => {
+    const encoded = ($(element).attr("href") ?? "").split("#").pop() ?? "";
+    const email = decodeCloudflareEmail(encoded);
+    if (email) found.add(email);
+  });
+
   for (const match of html.matchAll(new RegExp(EMAIL_PATTERN.source, "gi"))) {
     const email = normalizeEmail(match[0]);
+    if (email) found.add(email);
+  }
+
+  const visibleText = $.root().text();
+  const obfuscated = /([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)\s*(?:\[|\()?\s*(?:at|arroba)\s*(?:\]|\))?\s*([a-z0-9-]+(?:\.[a-z0-9-]+)*)\s*(?:\[|\()?\s*(?:dot|punto)\s*(?:\]|\))?\s*([a-z]{2,})/gi;
+  for (const match of visibleText.matchAll(obfuscated)) {
+    const email = normalizeEmail(`${match[1]}@${match[2]}.${match[3]}`);
     if (email) found.add(email);
   }
 
@@ -111,14 +163,21 @@ async function fetchPublicHtml(input: URL): Promise<FetchedPage | null> {
   return null;
 }
 
-function contactPageUrls(page: FetchedPage): URL[] {
+function contactPageUrls(page: FetchedPage, deep: boolean, thorough: boolean): URL[] {
   const $ = cheerio.load(page.html);
   const base = new URL(page.url);
   const urls = new Map<string, URL>();
+  if (thorough) {
+    for (const path of COMMON_CONTACT_PATHS) {
+      const url = new URL(path, base);
+      urls.set(url.toString(), url);
+    }
+  }
   $("a[href]").each((_index, element) => {
     const href = $(element).attr("href") ?? "";
     const text = $(element).text();
-    if (!CONTACT_HINT.test(`${href} ${text}`)) return;
+    const hint = deep ? DEEP_CONTACT_HINT : CONTACT_HINT;
+    if (!hint.test(`${href} ${text}`)) return;
     try {
       const url = new URL(href, base);
       url.hash = "";
@@ -127,7 +186,14 @@ function contactPageUrls(page: FetchedPage): URL[] {
       // Ignore malformed public links.
     }
   });
-  return [...urls.values()].slice(0, MAX_PAGES - 1);
+  if (deep && !thorough) {
+    for (const path of COMMON_CONTACT_PATHS) {
+      const url = new URL(path, base);
+      if (!urls.has(url.toString())) urls.set(url.toString(), url);
+    }
+  }
+  const maxPages = thorough ? MAX_THOROUGH_PAGES : deep ? MAX_DEEP_PAGES : MAX_PAGES;
+  return [...urls.values()].slice(0, maxPages - 1);
 }
 
 function candidateScore(candidate: PublicEmailCandidate, websiteHost: string): number {
@@ -143,7 +209,10 @@ function candidateScore(candidate: PublicEmailCandidate, websiteHost: string): n
  * Crawls the homepage plus a maximum of three explicitly linked contact pages.
  * It respects robots.txt and returns public evidence for every candidate.
  */
-export async function discoverPublicEmail(website: string): Promise<PublicEmailDiscovery> {
+export async function discoverPublicEmail(
+  website: string,
+  options: PublicEmailDiscoveryOptions = {},
+): Promise<PublicEmailDiscovery> {
   let homepageUrl: URL;
   try {
     homepageUrl = new URL(website);
@@ -155,7 +224,11 @@ export async function discoverPublicEmail(website: string): Promise<PublicEmailD
   if (!homepage) return { email: null, sourceUrl: null, candidates: [], pagesScanned: [] };
 
   const pages: FetchedPage[] = [homepage];
-  for (const url of contactPageUrls(homepage)) {
+  for (const url of contactPageUrls(
+    homepage,
+    options.deep === true || options.thorough === true,
+    options.thorough === true,
+  )) {
     const page = await fetchPublicHtml(url).catch(() => null);
     if (page) pages.push(page);
   }

@@ -16,6 +16,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "user:create": "tsx prisma/create-user.ts",
     "leads:rescore": "tsx scripts/rescore-existing-leads.ts",
+    "leads:public-email-lot": "tsx --env-file=.env scripts/run-public-email-lot.ts",
     "sweep:latino-construction": "tsx scripts/run-latino-construction-sweep.ts",
     "outreach:backfill": "tsx scripts/backfill-outreach-readiness.ts",
     "stress:scrape": "tsx scripts/stress-scrape-pipeline.ts"

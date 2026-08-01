@@ -1,5 +1,4 @@
 import { getSql } from "@/lib/db";
-import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
 import {
   pushLeadsToSmartlead,
   updateExistingLeadsInSmartlead,
@@ -44,10 +43,6 @@ export interface SmartleadEnrichmentResult {
   failures: SmartleadEnrichmentFailure[];
 }
 
-// Two leads per step keeps PageSpeed/Hunter work inside the serverless timeout
-// while still allowing both leads to use the external providers concurrently.
-export const SMARTLEAD_ENRICHMENT_CHUNK_SIZE = 2;
-
 export async function findSmartleadPendingLeads(limit: number): Promise<PendingSmartleadLead[]> {
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const sql = getSql();
@@ -67,38 +62,21 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
            l.postal_code,
            l.country,
            l.social_profiles->>'linkedin' AS linkedin,
-           CASE
-             WHEN COALESCE(l.pain_score, 0) > 0 THEN l.pain_score
-             ELSE COALESCE(l.opportunity_score, 0)
-           END AS pain_score,
-           COALESCE(
-             NULLIF(TRIM(l.recommended_service), ''),
-             NULLIF(TRIM(l.score_breakdown->>'recommended_service'), ''),
-             'Auditoría digital gratuita'
-           ) AS recommended_service,
+           l.pain_score,
+           l.recommended_service,
            COALESCE(l.synced_to_smartlead, false) AS already_synced
     FROM leads l
-    WHERE (
-        COALESCE(
-          NULLIF(TRIM(l.owner_email), ''),
-          NULLIF(TRIM(l.email), '')
-        ) IS NOT NULL
-        OR (
-          NULLIF(TRIM(l.website), '') IS NOT NULL
-          AND (
-            l.enrichment_status IS DISTINCT FROM 'completed'
-            OR l.enriched_at IS NULL
-            OR l.enriched_at < NOW() - INTERVAL '7 days'
-          )
-        )
-      )
-      AND (
-        l.synced_to_smartlead = false
-        OR l.synced_to_smartlead IS NULL
-        OR COALESCE(l.pain_score, 0) = 0
-        OR NULLIF(TRIM(l.recommended_service), '') IS NULL
-      )
-    ORDER BY l.created_at ASC, l.id ASC
+    WHERE COALESCE(l.synced_to_smartlead, false) = false
+      AND l.enrichment_status = 'completed'
+      AND l.enriched_at >= NOW() - INTERVAL '7 days'
+      AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+      AND COALESCE(
+            NULLIF(TRIM(l.owner_email), ''),
+            NULLIF(TRIM(l.email), '')
+          ) IS NOT NULL
+      AND COALESCE(l.pain_score, 0) > 0
+      AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
+    ORDER BY l.enriched_at ASC, l.created_at ASC, l.id ASC
     LIMIT ${safeLimit}
   `;
 
@@ -127,26 +105,16 @@ export async function countSmartleadPending(): Promise<number> {
   const rows = await sql`
     SELECT COUNT(*)::int AS c
     FROM leads l
-    WHERE (
-        COALESCE(
-          NULLIF(TRIM(l.owner_email), ''),
-          NULLIF(TRIM(l.email), '')
-        ) IS NOT NULL
-        OR (
-          NULLIF(TRIM(l.website), '') IS NOT NULL
-          AND (
-            l.enrichment_status IS DISTINCT FROM 'completed'
-            OR l.enriched_at IS NULL
-            OR l.enriched_at < NOW() - INTERVAL '7 days'
-          )
-        )
-      )
-      AND (
-        l.synced_to_smartlead = false
-        OR l.synced_to_smartlead IS NULL
-        OR COALESCE(l.pain_score, 0) = 0
-        OR NULLIF(TRIM(l.recommended_service), '') IS NULL
-      )
+    WHERE COALESCE(l.synced_to_smartlead, false) = false
+      AND l.enrichment_status = 'completed'
+      AND l.enriched_at >= NOW() - INTERVAL '7 days'
+      AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+      AND COALESCE(
+            NULLIF(TRIM(l.owner_email), ''),
+            NULLIF(TRIM(l.email), '')
+          ) IS NOT NULL
+      AND COALESCE(l.pain_score, 0) > 0
+      AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
   `;
   return Number((rows as Array<Record<string, unknown>>)[0]?.c ?? 0);
 }
@@ -174,57 +142,29 @@ export async function markSmartleadSynced(ids: string[]): Promise<number> {
   return (updated as Array<Record<string, unknown>>).length;
 }
 
-function mergeEnrichedLead(
-  lead: PendingSmartleadLead,
-  enriched: EnrichedLead,
-): PendingSmartleadLead {
-  return {
-    ...lead,
-    email: enriched.owner_email?.trim() || lead.email,
-    ownerName: enriched.owner_name?.trim() || lead.ownerName,
-    website: enriched.website?.trim() || lead.website,
-    linkedin: enriched.social_profiles.linkedin?.trim() || lead.linkedin,
-    painScore: enriched.pain_score,
-    recommendedService: enriched.recommended_service,
-  };
-}
-
-export async function enrichSmartleadLeads(
+export async function validateSmartleadReadyLeads(
   leads: PendingSmartleadLead[],
 ): Promise<SmartleadEnrichmentResult> {
-  const enrichedLeads: PendingSmartleadLead[] = [];
+  const preparedLeads: PendingSmartleadLead[] = [];
   const failures: SmartleadEnrichmentFailure[] = [];
 
-  for (let index = 0; index < leads.length; index += SMARTLEAD_ENRICHMENT_CHUNK_SIZE) {
-    const chunk = leads.slice(index, index + SMARTLEAD_ENRICHMENT_CHUNK_SIZE);
-    const settled = await Promise.allSettled(
-      chunk.map((lead) => enrichLeadById(lead.id, false)),
-    );
-    settled.forEach((result, offset) => {
-      const lead = chunk[offset]!;
-      if (result.status === "fulfilled") {
-        const enrichedLead = mergeEnrichedLead(lead, result.value);
-        if (!enrichedLead.email.trim()) {
-          failures.push({
-            id: lead.id,
-            error: "El enriquecimiento no encontró un email utilizable",
-          });
-          return;
-        }
-        enrichedLeads.push(enrichedLead);
-        return;
-      }
+  for (const lead of leads) {
+    if (!lead.email.trim()) {
       failures.push({
         id: lead.id,
-        error: result.reason instanceof Error
-          ? result.reason.message.slice(0, 500)
-          : "No se pudo enriquecer el lead",
+        error: "El lead scrapeado no tiene un email utilizable",
       });
-    });
+      continue;
+    }
+    preparedLeads.push(lead);
   }
 
-  return { leads: enrichedLeads, failures };
+  return { leads: preparedLeads, failures };
 }
+
+// Kept as a compatibility alias for callers that still use the old name. It
+// performs validation only and never invokes an enrichment provider.
+export const enrichSmartleadLeads = validateSmartleadReadyLeads;
 
 function mapSmartleadLead(lead: PendingSmartleadLead): SmartleadLeadInput {
   return {
@@ -325,7 +265,7 @@ export async function runSmartleadSyncBatch(input: {
   limit: number;
 }): Promise<SmartleadBatchSummary> {
   const pending = await findSmartleadPendingLeads(input.limit);
-  const enrichment = await enrichSmartleadLeads(pending);
+  const enrichment = await validateSmartleadReadyLeads(pending);
   return syncEnrichedSmartleadLeads({
     campaignId: input.campaignId,
     selected: pending.length,
