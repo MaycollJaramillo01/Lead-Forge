@@ -96,6 +96,12 @@ export const INDUSTRIES: IndustryDef[] = [
       { k: "amenity", v: "fast_food" },
       { k: "amenity", v: "cafe" },
     ],
+    // Los padrones municipales no dicen "restaurant": Toronto usa "EATING OR
+    // DRINKING ESTABLISHMENT" y "TAKE-OUT OR RETAIL FOOD ESTABLISHMENT".
+    nameHints: [
+      "restaurant", "eating", "drinking establishment", "take out", "take-out",
+      "food establishment", "cafe", "caterer", "bakery", "pizzeria", "taqueria",
+    ],
   },
   {
     slug: "beauty",
@@ -118,6 +124,8 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Auto repair",
     naics: "811111",
     osm: [{ k: "shop", v: "car_repair" }],
+    // Toronto clasifica los talleres como "PUBLIC GARAGE".
+    nameHints: ["auto repair", "public garage", "garage", "mechanic", "automotive", "collision", "muffler", "transmission"],
   },
   {
     slug: "junk_car_removal",

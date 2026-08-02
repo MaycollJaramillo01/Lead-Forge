@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { industryMatchesText } from "@/lib/industry/map";
 import { logUsage, requestHash } from "@/lib/usage/log";
 import { fetchPublicPage, parseJsonArrayEnv, politeDelay } from "./scrapeFetch";
-import type { DiscoveryParams, DiscoveryProvider, NormalizedLead } from "./types";
+import type { DiscoveryParams, DiscoveryProvider, NormalizedLead, SupportedCountry } from "./types";
 
 export interface StructuredDataSeed {
   /** Fetch this exact page and extract structured business data from it. */
@@ -214,7 +214,7 @@ function resolveIndustrySlug(business: StructuredBusiness, requestedSlug: string
 const LISTING_PATH_HINTS = ["business", "listing", "member", "company", "directory", "vendor", "provider"];
 const MAX_SITEMAP_URLS_PER_ROOT = 25;
 
-function toLead(b: StructuredBusiness, industrySlug: string, country: "US" | "GB"): NormalizedLead {
+function toLead(b: StructuredBusiness, industrySlug: string, country: SupportedCountry): NormalizedLead {
   return {
     source: "structured_data",
     source_id: b.sourceUrl || requestHash({ name: b.name, phone: b.phone, zip: b.zip }),

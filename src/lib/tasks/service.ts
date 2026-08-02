@@ -1,12 +1,13 @@
 import { getSql } from "@/lib/db";
 import { inngest } from "@/lib/inngest/client";
+import type { SupportedCountry } from "@/lib/providers/types";
 
 export type ScrapeProvider = "overpass" | "latino_construction";
 
 export interface ScrapeTaskPayload {
   provider: ScrapeProvider;
   industry: string;
-  country?: "US" | "GB";
+  country?: SupportedCountry;
   city?: string;
   state?: string;
   zip?: string;

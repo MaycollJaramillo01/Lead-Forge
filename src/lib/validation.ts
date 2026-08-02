@@ -7,7 +7,7 @@ export const createCampaignSchema = z
   .object({
     name: z.string().min(1).optional(),
     industry: z.enum(industrySlugs),
-    country: z.enum(["US", "GB"]).default("US"),
+    country: z.enum(["US", "GB", "CA"]).default("US"),
     state: z.string().min(1).max(100).optional(),
     city: z.string().min(1).optional(),
     zip: z.string().max(10).optional(),
@@ -23,6 +23,9 @@ export const createCampaignSchema = z
     if (d.country === "US" && d.state && d.state.length !== 2) context.addIssue({ code: z.ZodIssueCode.custom, path: ["state"], message: "invalid US state" });
     if (d.country === "US" && d.zip && !/^\d{5}$/.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid US ZIP" });
     if (d.country === "GB" && d.zip && !/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid UK postcode" });
+    // Provincia canadiense: código de 2 letras (ON, QC, BC...), igual que US.
+    if (d.country === "CA" && d.state && d.state.length !== 2) context.addIssue({ code: z.ZodIssueCode.custom, path: ["state"], message: "invalid Canadian province" });
+    if (d.country === "CA" && d.zip && !/^[A-Z]\d[A-Z]\s*\d[A-Z]\d$/i.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid Canadian postal code" });
     if (!(d.city || d.zip || (d.centerLat != null && d.centerLon != null && d.radiusKm != null))) context.addIssue({ code: z.ZodIssueCode.custom, message: "Provide a city, a zip, or center+radiusKm to bound the search." });
   });
 

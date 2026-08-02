@@ -35,6 +35,34 @@ const BULK_SOURCES: BulkCsvSource[] = [
     country: "US",
     columns: { name: 4, category: 2, licenseNumber: 3, address: 5, cityStateZip: 7 },
   },
+  /**
+   * Toronto, licencias comerciales (open.toronto.ca, portal CKAN). La mejor
+   * fuente masiva verificada hasta ahora: descargada y medida el 2026-08-02
+   * sobre el archivo real —159.459 filas, 37.522 vigentes, y 13.742 de esas
+   * con teléfono (37%). `skipWhenFilled` apunta a "Cancel Date": sin ese
+   * filtro entrarían las 121.937 canceladas.
+   *
+   * Columnas (con encabezado): 0 _id, 1 Category, 2 Licence No.,
+   * 3 Operating Name, 4 Issued, 5 Client Name, 6 Business Phone,
+   * 8 Licence Address Line 1, 9 Line 2 ("TORONTO, ON"), 10 Line 3 (postal),
+   * 17 Cancel Date.
+   */
+  {
+    id: "toronto-business-licences",
+    url: "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/57b2285f-4f80-45fb-ae3e-41a02c3a137f/resource/54bddc5e-92d9-4102-89c1-43e82f8f4d2d/download/business-licences-data.csv",
+    country: "CA",
+    hasHeader: true,
+    skipWhenFilled: 17,
+    columns: {
+      name: 3,
+      category: 1,
+      licenseNumber: 2,
+      phone: 6,
+      address: 8,
+      cityState: 9,
+      zip: 10,
+    },
+  },
 ];
 
 const MAX_DOWNLOAD_BYTES = 200_000_000; // safety cap, not a real-world file size we've seen
@@ -79,13 +107,20 @@ async function importSource(source: BulkCsvSource): Promise<void> {
   const taskId = await createImportTask(source);
   try {
     const body = await downloadCsv(source.url);
-    const rows = parseCsvRows(body, source.hasHeader);
+    const rows = parseCsvRows(body, source.hasHeader, source.delimiter);
     console.log(JSON.stringify({ source: source.id, step: "parsed", rows: rows.length }));
 
+    // Un mismo negocio puede matchear varios rubros ("Alpine Roofing" con
+    // licencia de PUBLIC GARAGE cae en roofing y en auto_repair). Se queda con
+    // el primero: INDUSTRIES lista los oficios específicos antes que las
+    // categorías amplias, y así no se importa dos veces el mismo registro.
+    const claimed = new Set<string>();
     let total = 0;
     for (const industry of INDUSTRIES) {
-      const leads = mapCsvRowsToLeads(rows, source, industry.slug);
+      const leads = mapCsvRowsToLeads(rows, source, industry.slug)
+        .filter((lead) => !claimed.has(lead.source_id));
       if (!leads.length) continue;
+      leads.forEach((lead) => claimed.add(lead.source_id));
       const persisted = await ingestDiscoveredLeads(taskId, leads);
       total += persisted;
       console.log(JSON.stringify({ source: source.id, industry: industry.slug, matched: leads.length, persisted }));

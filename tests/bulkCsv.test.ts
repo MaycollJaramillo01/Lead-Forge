@@ -3,6 +3,7 @@ import {
   mapCsvRowsToLeads,
   parseCsvLine,
   parseCsvRows,
+  splitCityState,
   splitCityStateZip,
   type BulkCsvSource,
 } from "@/lib/providers/bulkCsv";
@@ -48,6 +49,33 @@ describe("splitCityStateZip", () => {
 
   it("falls back to treating the whole string as city when the format doesn't match", () => {
     expect(splitCityStateZip("not a real address")).toEqual({ city: "not a real address", state: "", zip: "" });
+  });
+});
+
+// Fila real del padrón de licencias de Toronto (open.toronto.ca), con
+// encabezado, comas dentro de comillas y "TORONTO, ON" en una sola columna.
+const REAL_TORONTO_ROW =
+  '1,PUBLIC GARAGE,B02-4741962,ALPINE ROOFING,2018-01-18,ALPINE ROOFING INC,416-684-9751,,"35 OAK ST, #304","TORONTO, ON",M4M 2R6,5,,,,,,';
+
+describe("splitCityState", () => {
+  it("separa el formato 'CIUDAD, PROVINCIA' que usa Toronto", () => {
+    expect(splitCityState("TORONTO, ON")).toEqual({ city: "TORONTO", state: "ON" });
+    expect(splitCityState("Montréal, QC")).toEqual({ city: "Montréal", state: "QC" });
+  });
+
+  it("deja la cadena entera como ciudad si no matchea", () => {
+    expect(splitCityState("SCARBOROUGH")).toEqual({ city: "SCARBOROUGH", state: "" });
+  });
+});
+
+describe("parseCsvLine con separador configurable", () => {
+  it("soporta punto y coma, como exporta el portal de Vancouver", () => {
+    expect(parseCsvLine("24;4527028;1410251 BC LTD;Vancouver;BC", ";"))
+      .toEqual(["24", "4527028", "1410251 BC LTD", "Vancouver", "BC"]);
+  });
+
+  it("respeta comas dentro de comillas cuando el separador es punto y coma", () => {
+    expect(parseCsvLine('a;"Smith, John";c', ";")).toEqual(["a", "Smith, John", "c"]);
   });
 });
 
@@ -104,6 +132,34 @@ describe("mapCsvRowsToLeads", () => {
     const rows = [["Acme Roofing LLC", "Roofing Contractor"]];
     const [lead] = mapCsvRowsToLeads(rows, noLicenseSource, "roofing");
     expect(lead.source_id).toMatch(/^[a-f0-9]{32}$/);
+  });
+
+  it("mapea la fila real de Toronto separando ciudad/provincia para la zona horaria", () => {
+    const toronto: BulkCsvSource = {
+      id: "toronto-business-licences", url: "x", country: "CA", hasHeader: true, skipWhenFilled: 17,
+      columns: { name: 3, category: 1, licenseNumber: 2, phone: 6, address: 8, cityState: 9, zip: 10 },
+    };
+    const [lead] = mapCsvRowsToLeads([parseCsvLine(REAL_TORONTO_ROW)], toronto, "roofing");
+    expect(lead).toMatchObject({
+      business_name: "ALPINE ROOFING",
+      phone: "416-684-9751",
+      city: "TORONTO",
+      state: "ON", // sin esto no hay zona horaria y el lead nunca sale a llamadas
+      zip: "M4M 2R6",
+      country: "CA",
+      source_id: "B02-4741962",
+    });
+  });
+
+  it("descarta la fila cuando la columna skipWhenFilled trae valor (licencia cancelada)", () => {
+    const withCancel: BulkCsvSource = {
+      id: "t", url: "x", country: "CA", skipWhenFilled: 2,
+      columns: { name: 0, category: 1 },
+    };
+    const rows = [["Acme Roofing", "ROOFING", "2018-12-07"], ["Live Roofing", "ROOFING", ""]];
+    const leads = mapCsvRowsToLeads(rows, withCancel, "roofing");
+    expect(leads).toHaveLength(1);
+    expect(leads[0].business_name).toBe("Live Roofing");
   });
 
   it("maps the real Florida cosmetology row once beauty's nameHints cover the specialty text", () => {

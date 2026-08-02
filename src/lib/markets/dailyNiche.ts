@@ -1,6 +1,6 @@
 import { INDUSTRIES } from "@/lib/industry/map";
 
-export type DailyNicheCountry = "US" | "GB";
+export type DailyNicheCountry = "US" | "GB" | "CA";
 
 export interface DailyNicheMarket {
   city: string;
@@ -30,6 +30,27 @@ const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
     { city: "Boston", state: "MA", region: "Northeast" },
     { city: "Nashville", state: "TN", region: "Southeast" },
     { city: "Detroit", state: "MI", region: "Midwest" },
+  ],
+  /**
+   * Mercados canadienses ordenados por presencia latinoamericana (censo 2021
+   * de Statistics Canada): Montreal encabeza con 4,0% de su población, por
+   * encima de Toronto (3,1%), y entre ambas concentran casi la mitad de los
+   * 726.820 latinoamericanos del país. Igual que con la lista de EE. UU., es
+   * un criterio para priorizar mercados, no una atribución sobre personas.
+   */
+  CA: [
+    { city: "Montréal", state: "QC", region: "Quebec" },
+    { city: "Toronto", state: "ON", region: "Ontario" },
+    { city: "Vancouver", state: "BC", region: "British Columbia" },
+    { city: "Calgary", state: "AB", region: "Alberta" },
+    { city: "Edmonton", state: "AB", region: "Alberta" },
+    { city: "Ottawa", state: "ON", region: "Ontario" },
+    { city: "Mississauga", state: "ON", region: "Ontario" },
+    { city: "Brampton", state: "ON", region: "Ontario" },
+    { city: "Hamilton", state: "ON", region: "Ontario" },
+    { city: "Winnipeg", state: "MB", region: "Manitoba" },
+    { city: "Surrey", state: "BC", region: "British Columbia" },
+    { city: "Laval", state: "QC", region: "Quebec" },
   ],
   GB: [
     { city: "London", state: "Greater London", region: "England" },

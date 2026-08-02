@@ -109,6 +109,64 @@ const SINGLE_ZONE_BY_REGION: Record<string, string> = {
   DC: "America/New_York",
 };
 
+/**
+ * Provincias de zona única. Se omiten a propósito las que cruzan husos y no
+ * se resuelven con confianza por el código de provincia solo: ON y QC (ambas
+ * tienen franjas occidentales/orientales distintas), BC (tiene zona Mountain
+ * en el este), NU (tres husos) y NL (media hora, con su propia zona). Para
+ * esas, la resolución por coordenadas manda; si no hay, queda sin resolver.
+ */
+const CANADA_SINGLE_ZONE_BY_PROVINCE: Record<string, string> = {
+  AB: "America/Edmonton",
+  MB: "America/Winnipeg",
+  NB: "America/Moncton",
+  NS: "America/Halifax",
+  PE: "America/Halifax",
+  SK: "America/Regina", // sin horario de verano
+  YT: "America/Whitehorse",
+  NT: "America/Yellowknife",
+};
+
+/** Ciudades canadienses grandes en provincias multi-huso, resueltas explícitamente. */
+const CANADA_CITY_ZONES: Record<string, Record<string, string>> = {
+  ON: {
+    toronto: "America/Toronto",
+    ottawa: "America/Toronto",
+    mississauga: "America/Toronto",
+    brampton: "America/Toronto",
+    hamilton: "America/Toronto",
+    london: "America/Toronto",
+    markham: "America/Toronto",
+    vaughan: "America/Toronto",
+    kitchener: "America/Toronto",
+    windsor: "America/Toronto",
+    oshawa: "America/Toronto",
+    ajax: "America/Toronto",
+    thunder_bay: "America/Thunder_Bay",
+  },
+  QC: {
+    montreal: "America/Toronto",
+    quebec: "America/Toronto",
+    laval: "America/Toronto",
+    gatineau: "America/Toronto",
+    longueuil: "America/Toronto",
+    sherbrooke: "America/Toronto",
+    saguenay: "America/Toronto",
+    "trois rivieres": "America/Toronto",
+  },
+  BC: {
+    vancouver: "America/Vancouver",
+    surrey: "America/Vancouver",
+    burnaby: "America/Vancouver",
+    richmond: "America/Vancouver",
+    victoria: "America/Vancouver",
+    kelowna: "America/Vancouver",
+    abbotsford: "America/Vancouver",
+    coquitlam: "America/Vancouver",
+  },
+  NL: { "st john s": "America/St_Johns" },
+};
+
 const MULTI_ZONE_CITY_OVERRIDES: Record<string, Record<string, string>> = {
   FL: {
     "altamonte springs": "America/New_York",
@@ -271,8 +329,13 @@ export function resolveLeadTimeZone(
     }
   }
   if (country === "GB") return "Europe/London";
-  if (country !== "US" && country) return null;
   const normalizedRegion = region?.trim().toUpperCase() ?? "";
+  if (country === "CA") {
+    return CANADA_SINGLE_ZONE_BY_PROVINCE[normalizedRegion]
+      ?? CANADA_CITY_ZONES[normalizedRegion]?.[cityKey(city)]
+      ?? null;
+  }
+  if (country !== "US" && country) return null;
   return SINGLE_ZONE_BY_REGION[normalizedRegion]
     ?? resolveMultiZoneCity(normalizedRegion, city);
 }
