@@ -19,7 +19,8 @@
     "leads:public-email-lot": "tsx --env-file=.env scripts/run-public-email-lot.ts",
     "sweep:latino-construction": "tsx scripts/run-latino-construction-sweep.ts",
     "outreach:backfill": "tsx scripts/backfill-outreach-readiness.ts",
-    "stress:scrape": "tsx scripts/stress-scrape-pipeline.ts"
+    "stress:scrape": "tsx scripts/stress-scrape-pipeline.ts",
+    "scrape:bulk-import": "tsx --env-file=.env scripts/import-bulk-licenses.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

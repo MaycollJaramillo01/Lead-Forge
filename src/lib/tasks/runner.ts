@@ -9,8 +9,12 @@ import {
   normalizeWebsite,
   normalizeZip,
 } from "@/lib/normalize";
+import { businessFeedProvider } from "@/lib/providers/businessFeed";
+import { chamberDirectoryProvider } from "@/lib/providers/chamberDirectory";
 import { geoapifyProvider, geocodeCity, geocodeZip } from "@/lib/providers/geoapify";
+import { licenseRegistryProvider } from "@/lib/providers/licenseRegistry";
 import { overpassProvider } from "@/lib/providers/overpass";
+import { structuredDataProvider } from "@/lib/providers/structuredData";
 import type { DiscoveryParams, NormalizedLead } from "@/lib/providers/types";
 import { computeOpportunityScore, type OpportunityScoreResult } from "@/lib/scoring";
 import { resolveLeadTimeZone } from "@/lib/outreach/channel";
@@ -173,6 +177,16 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   if (process.env.GEOAPIFY_API_KEY && (geoapifyParams.bbox || geoapifyParams.center)) {
     requests.push(geoapifyProvider.discover(geoapifyParams));
   }
+  // No-API scrapers (structured data, chamber directories, license
+  // registries, business feeds): each reads its own env-configured source
+  // list and is a same-tick no-op ([] with zero fetches) until sources are
+  // added, so they're always safe to include. See docs/no-api-scraping.md.
+  requests.push(
+    structuredDataProvider.discover(params),
+    chamberDirectoryProvider.discover(params),
+    licenseRegistryProvider.discover(params),
+    businessFeedProvider.discover(params),
+  );
   const settled = await Promise.allSettled(requests);
   const successful = settled
     .filter((result): result is PromiseFulfilledResult<NormalizedLead[]> => result.status === "fulfilled")
@@ -186,16 +200,16 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
 
 async function auditDiscoveredLeads(
   leads: NormalizedLead[],
-  provider: ScrapeTaskPayload["provider"],
   requirePhone: boolean,
 ): Promise<PreparedLead[]> {
   // El nicho son PyMEs: las cadenas nacionales (Home Depot, Walmart, etc.)
   // se descartan antes de gastar auditorías o cupo de PageSpeed en ellas.
   const independents = leads.filter((raw) => isSmallBusinessLead(raw));
+  // Toda tarea (no solo el sweep "latino_construction") revisa evidencia
+  // pública de audiencia latina/español, para captar el máximo público
+  // latino posible en cualquier industria, no solo construcción.
   const preliminary = independents.map((raw) => {
-    const signal = provider === "latino_construction"
-      ? findLatinoAudienceSignal(raw.business_name, raw.raw_tags)
-      : null;
+    const signal = findLatinoAudienceSignal(raw.business_name, raw.raw_tags);
     return prepareLead(raw, null, signal);
   });
   // Skip businesses already captured within the dedup window before spending
@@ -304,6 +318,23 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
   return leadId;
 }
 
+/**
+ * Runs already-discovered leads through the same chain-filter, dedupe,
+ * audit, score and persist pipeline a live scrape task uses — for callers
+ * that source NormalizedLeads outside the per-city discover() fan-out (e.g.
+ * scripts/import-bulk-licenses.ts, which parses an entire state's license
+ * file in one shot instead of querying per task).
+ */
+export async function ingestDiscoveredLeads(
+  taskId: string,
+  leads: NormalizedLead[],
+  requirePhone = false,
+): Promise<number> {
+  const ranked = await auditDiscoveredLeads(leads, requirePhone);
+  for (const lead of ranked) await persistLead(taskId, lead);
+  return ranked.length;
+}
+
 export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
   const sql = getSql();
   const existingRows = await sql`
@@ -339,12 +370,7 @@ export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
       WHERE id = ${taskId}
     `;
     const discovered = await discover(input);
-    const ranked = await auditDiscoveredLeads(
-      discovered,
-      input.provider,
-      Boolean(input.requirePhone),
-    );
-    for (const lead of ranked) await persistLead(taskId, lead);
+    await ingestDiscoveredLeads(taskId, discovered, Boolean(input.requirePhone));
 
     const countRows = await sql`
       SELECT COUNT(*)::int AS count FROM task_leads WHERE task_id = ${taskId}

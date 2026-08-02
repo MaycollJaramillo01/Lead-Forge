@@ -1,0 +1,251 @@
+# Descubrimiento sin API (bajo desarrollo)
+
+Por qué: el descubrimiento persistente hoy depende de Overpass público y,
+opcionalmente, Geoapify — ambos con cuota o disponibilidad fuera de nuestro
+control (ver `docs/overpass-self-hosting.md`: 29% de éxito real medido en
+producción). Estas cuatro fuentes agregan descubrimiento que no depende de
+ninguna API de terceros: leen HTML/XML público directamente, con axios +
+cheerio (ya usados por `src/lib/audit`), no una API con cuota o clave.
+
+Las cuatro viven en `src/lib/providers/` junto a Overpass/Geoapify, implementan
+la misma interfaz `DiscoveryProvider` y ya están conectadas en
+`src/lib/tasks/runner.ts`. **Ninguna hace una sola request hasta que se
+configure su variable de entorno** — sin config, `discover()` devuelve `[]`
+de inmediato. Eso es lo que "bajo desarrollo" significa en la práctica: el
+motor de cada una está completo y probado (`tests/structuredData.test.ts`,
+`tests/directoryEngine.test.ts`, `tests/businessFeed.test.ts`), pero no traen
+ninguna fuente real precargada — hay que sumarlas por mercado.
+
+Hay una quinta forma, `bulkCsv.ts` + `scripts/import-bulk-licenses.ts`
+(sección 5), con una forma distinta: no hace requests paginados, descarga un
+archivo completo de una vez.
+
+Todo lo de este documento fue investigado y verificado en vivo (no son
+supuestos): se probaron URLs reales, se bajó HTML/CSV real de sitios en
+producción y se documentan acá los hallazgos exactos, incluyendo lo que NO
+funcionó.
+
+Las cuatro comparten `src/lib/providers/scrapeFetch.ts`, que reutiliza las
+mismas protecciones que ya existen para auditar sitios de leads:
+
+- SSRF: `assertPublicHttpUrl` / `resolvePublicHttpTarget` (rechaza IPs
+  privadas, credenciales en la URL, y fija la resolución DNS por request).
+- `robots.txt`: `isFetchAllowed` — si el sitio lo prohíbe, esa página se
+  salta, no se fuerza.
+- Identificación honesta: header `User-Agent: LeadForgeBot/1.0 (+discovery)`.
+- Timeouts, límite de tamaño de respuesta y un delay entre requests al mismo
+  sitio (`politeDelay`, ~350ms) para no golpear un directorio ajeno.
+
+Antes de sumar una fuente nueva, revisá el `robots.txt` y los términos de uso
+del sitio en cuestión — esto solo automatiza lo que un humano podría copiar a
+mano desde una página pública, no evade logins, CAPTCHAs ni paywalls.
+
+## 1. Datos estructurados (`structured_data`)
+
+El único de los cuatro que no depende de selectores CSS a medida: lee
+`<script type="application/ld+json">` (schema.org `LocalBusiness` /
+subtipos como `RoofingContractor`, `Plumber`, `Dentist`...), **microdata**
+(atributos `itemscope`/`itemtype`/`itemprop`) y, si falta todo lo anterior,
+microformato `h-card`. Son estándares que Google usa para rich snippets —
+miles de sitios de negocios y directorios ya los publican.
+
+**Hallazgo verificado:** los directorios de Cámaras de Comercio sobre
+GrowthZone/ChamberMaster (+3.000 cámaras según el propio fabricante, ver
+sección 2) publican cada negocio con microdata `LocalBusiness` real:
+
+```html
+<div class="card gz-directory-card" itemscope itemtype="http://schema.org/LocalBusiness">
+  <h5 itemprop="name">Principle BMW of San Antonio</h5>
+  <span itemprop="telephone">(210) 437-3977</span>
+  <a itemprop="address" itemscope itemtype="http://schema.org/PostalAddress">
+    <span itemprop="streetAddress">153 Treeline Park, Suite 100</span>
+    <span itemprop="addressLocality">San Antonio</span>
+    <span itemprop="addressRegion">TX</span>
+    <span itemprop="postalCode">78209</span>
+  </a>
+  <a itemprop="sameAs" href="http://www.bmwsa.com/">Visit Website</a>
+</div>
+```
+
+Esto significa que `structured_data` con una sola `url` por página-resultado
+de categoría alcanza *cualquiera* de esas +3.000 cámaras, sin escribir un
+selector CSS por sitio (eso es lo que hace `extractMicrodataBusinesses`,
+verificado con HTML real de la Cámara de Comercio de San Antonio, que ya está
+en `LATINO_CONSTRUCTION_MARKETS`).
+
+```
+STRUCTURED_DATA_SOURCES=[
+  {"url": "https://directorio-ejemplo.com/negocios/acme-roofing"},
+  {"sitemapRoot": "https://directorio-ejemplo.com", "city": "Dallas", "state": "TX"},
+  {"url": "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938", "city": "San Antonio", "state": "TX"}
+]
+```
+
+- `url`: escrapea esa página puntual (para GrowthZone, tiene que ser la
+  página de **resultados de una categoría** — `/memberdirectory/Search/...
+  ?cid=...` — no el índice `/memberdirectory` de arriba, que solo lista
+  categorías, no negocios).
+- `sitemapRoot`: descubre páginas vía `/sitemap.xml` (o índice de sitemaps,
+  un nivel de anidamiento) y prioriza URLs que parezcan fichas de negocio
+  (`/business/`, `/listing/`, `/member/`, `/company/`, `/directory/`,
+  `/vendor/`, `/provider/`); si ninguna matchea, prueba las primeras 25.
+- `city`/`state` opcionales: si se indican, la fuente solo corre para tareas
+  de esa ubicación.
+
+Como el `<a itemprop="url">` de GrowthZone apunta al perfil *dentro* de la
+cámara (no al sitio real del negocio), el extractor prioriza `sameAs` sobre
+`url`, y descarta cualquier resultado que apunte de vuelta al mismo host de
+la página (perfil interno, no sitio externo).
+
+## 2. Directorios de Cámaras de Comercio (`chamber_directory`)
+
+Muchas cámaras de comercio de ciudades chicas en EE. UU. publican su
+directorio de socios en HTML plano, a menudo sobre GrowthZone/ChamberMaster
+(+3.000 cámaras, según el fabricante). Al ser un listado de *socios* de la
+cámara local, el sesgo hacia PyMEs independientes ya viene incorporado — una
+cadena nacional casi nunca se afilia a la cámara de un pueblo.
+
+Para GrowthZone específicamente, **`structured_data` (sección 1) es la opción
+que menos mantenimiento pide** porque lee microdata en vez de clases CSS.
+Usá `chamber_directory` cuando el sitio no publica microdata, o cuando
+necesitás la categoría real del `.gz-cat` (GrowthZone la expone solo como
+texto plano, sin `itemprop`, así que el extractor de datos estructurados no
+la ve). Selectores reales verificados contra la Cámara de San Antonio:
+
+```
+CHAMBER_DIRECTORY_SOURCES=[{
+  "id": "san-antonio-chamber-auto",
+  "listUrl": "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938",
+  "rowSelector": ".card.gz-directory-card",
+  "nameSelector": ".gz-card-title",
+  "phoneSelector": ".gz-card-phone",
+  "websiteSelector": ".gz-card-website a",
+  "addressSelector": ".gz-card-address",
+  "categorySelector": ".gz-card-cat .gz-cat",
+  "linkSelector": ".gz-card-title a",
+  "city": "San Antonio",
+  "state": "TX"
+}]
+```
+
+`listUrl` tiene que ser la página de resultados de **una** categoría — cada
+categoría de la cámara tiene su propio `cid` numérico, que se encuentra
+visitando primero `.../memberdirectory` (el índice de categorías) e
+inspeccionando los links de cada categoría/subcategoría.
+
+## 3. Registros públicos de licencias (`license_registry`)
+
+Búsquedas públicas de licencias estatales (contratistas, roofing, HVAC,
+plumbing) o de habilitación municipal/condal. A diferencia de OSM, que no
+garantiza que un negocio siga activo, una licencia vigente sí lo confirma —
+cierra el hueco que el documento de plataforma marca en la sección 12.6
+("estado comercial"). Verificá que la búsqueda del organismo devuelva
+resultados con un GET anónimo (sin login) antes de configurarla; algunos
+portales restringen el uso automatizado en sus términos.
+
+## 4. Feeds de negocios nuevos (`business_feed`)
+
+Monitorea RSS/Atom de "nuevo socio" o "corte de cinta" que muchas cámaras y
+diarios locales publican. Es el único de los cuatro pensado para correr
+seguido (cron diario, como `runDailyNiche`) en vez de puntualmente: agarra el
+negocio en el momento en que recién abrió, antes de que tenga reseñas o
+quede desactualizado en cualquier directorio — y un negocio recién inaugurado
+nunca es una cadena.
+
+```
+BUSINESS_FEED_SOURCES=[
+  {"url": "https://camara-ejemplo.com/feed/nuevos-socios.xml", "city": "Dallas", "state": "TX"}
+]
+```
+
+## 5. Descargas masivas de licencias (`bulkCsv.ts` + `scripts/import-bulk-licenses.ts`)
+
+Mecánicamente distinto a las cuatro anteriores: en vez de paginar un
+buscador HTML, baja un archivo CSV completo de una vez. Varios estados
+publican el registro completo de licencias como descarga directa, no solo un
+buscador — un solo request trae decenas de miles de filas.
+
+**Verificado en vivo, con matices reales:**
+
+- **Florida DBPR** publica extractos gratis por junta/rubro
+  (`www2.myfloridalicense.com/{junta}/public-records/`, que linkea a
+  `www2.myfloridalicense.com/sto/file_download/extracts/{archivo}.csv`). El
+  nombre del archivo **no sigue un patrón adivinable** entre juntas —
+  `cosmetology.csv` y `electrical.csv` funcionaron probando directo,
+  `contractors.csv`/`construction.csv`/`restaurant.csv`/`plumbing.csv` no (dan
+  redirect). Hay que visitar la página pública de cada junta para encontrar
+  su link real antes de sumarla a `BULK_SOURCES` en el script.
+- **Ojo con el extracto de cosmetología ya cargado como ejemplo:** son
+  licencias de **personas** (cosmetólogos, especialistas en uñas — nombre y
+  domicilio particular), no de **salones** como negocio. Es una fuente de
+  arranque para probar el motor end-to-end, no un listado de leads limpio
+  todavía — falta encontrar el extracto a nivel de establecimiento antes de
+  usarlo en una campaña real.
+- **California DCA** (`dca.ca.gov/data`) confirma tener "Licensee Lists" en
+  bulk cubriendo todas las profesiones que regula el estado, pero no
+  encontramos el link directo al archivo en esta pasada de investigación.
+- **Texas TDLR** tiene un dataset real y actualizado a diario en el Portal de
+  Datos Abiertos de Texas (`data.texas.gov`, id `7358-krk7`, formatos
+  JSON/CSV/XML vía API Socrata) — pero devolvió **HTTP 403 a toda request**
+  desde este sandbox de investigación, probablemente un WAF bloqueando rangos
+  de IP de datacenter. No se pudo verificar en vivo; probalo directo desde tu
+  despliegue (Vercel) antes de darlo por descartado.
+- **Arizona ROC**: no se encontró descarga oficial en bulk, solo el buscador
+  web.
+
+Correrlo:
+
+```bash
+npm run scrape:bulk-import -- --source=fl-dbpr-cosmetology
+```
+
+Cada fuente configurada en `BULK_SOURCES` (dentro del script) crea su propia
+fila en `scrape_tasks` para trazabilidad, y los leads pasan por el mismo
+pipeline de filtro de cadenas, dedupe, auditoría y scoring que una tarea de
+scraping en vivo (`ingestDiscoveredLeads`, exportado de
+`src/lib/tasks/runner.ts`).
+
+## Formato común de `DirectorySource` (fuentes 2 y 3)
+
+Ambas comparten el motor genérico de `src/lib/providers/directoryEngine.ts`:
+un scraper de listados paginados dirigido por selectores CSS, sin negocios
+precargados. Cada fuente es un objeto en el JSON array de
+`CHAMBER_DIRECTORY_SOURCES` o `LICENSE_REGISTRY_SOURCES`:
+
+```
+{
+  "id": "dallas-chamber",
+  "listUrl": "https://camaradallas-ejemplo.com/directorio",
+  "rowSelector": "tr.member-row",
+  "nameSelector": ".member-name",
+  "phoneSelector": ".member-phone",
+  "websiteSelector": ".member-website a",
+  "categorySelector": ".member-category",
+  "linkSelector": ".member-name a",
+  "nextPageSelector": "a.next-page",
+  "maxPages": 3,
+  "city": "Dallas",
+  "state": "TX"
+}
+```
+
+`rowSelector` y `nameSelector` son obligatorios; el resto es opcional. Para
+armar los selectores de un sitio real: abrir la página del directorio,
+inspeccionar el HTML del navegador, y copiar la clase/estructura repetida de
+cada fila. `maxPages` tiene un tope duro de 8 sin importar el valor
+configurado. `city`/`state` limitan la fuente a tareas de esa ubicación —
+omitilos para una fuente sin ubicación fija.
+
+## Filtrado por industria
+
+Ninguna de las cinco tiene tags estructurados como OSM (`craft=roofer`,
+etc.), así que todas — incluida la importación bulk — filtran por texto:
+`industryMatchesText` (en `src/lib/industry/map.ts`) compara el
+nombre/categoría/texto contra el nombre de la industria solicitada y sus
+`nameHints`. Un lead que no matchea se descarta en vez de quedar mal
+etiquetado — mismo criterio que ya usa Overpass para sus `broadOsm`/
+`nameHints`. Si sumás una fuente nueva y los leads no aparecen para la
+industria esperada, el motivo casi siempre es este filtro — probá primero si
+el texto de categoría/nombre real contiene alguna palabra de `nameHints` (el
+caso real que encontramos: "Nail Specialist" no matcheaba `beauty` hasta que
+le agregamos `nameHints` con términos de especialidad, no solo "beauty").

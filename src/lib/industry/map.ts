@@ -102,6 +102,10 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Beauty salons",
     naics: "812112",
     osm: [{ k: "shop", v: "hairdresser" }, { k: "shop", v: "beauty" }],
+    // Cosmetology license-board extracts categorize by specialty (Nail
+    // Specialist, Face Specialist, ...), none of which literally say
+    // "beauty" — needed for bulk CSV / directory sources to match at all.
+    nameHints: ["salon", "hair", "nail", "spa", "barber", "cosmetolog", "esthetic", "beauty"],
   },
   {
     slug: "dental",
@@ -135,8 +139,124 @@ export const INDUSTRIES: IndustryDef[] = [
       "remodel", "renovation", "masonry", "concrete", "excavat", "demolition",
     ],
   },
+  // Iconic Latino-owned/Latino-serving storefront categories, added to widen
+  // the addressable market beyond the original trade list — see
+  // src/lib/markets/latinoConstruction.ts for the public-signal detector that
+  // flags Spanish-language/Latino-audience evidence across all of these.
+  {
+    slug: "tire_shops",
+    name: "Tire shops",
+    naics: "441320",
+    osm: [{ k: "shop", v: "tyres" }],
+  },
+  {
+    slug: "bakeries",
+    name: "Bakeries",
+    naics: "311811",
+    osm: [{ k: "shop", v: "bakery" }],
+  },
+  {
+    slug: "latin_grocery",
+    name: "Latin grocery & butcher shops",
+    naics: "445110",
+    osm: [
+      { k: "shop", v: "grocery" },
+      { k: "shop", v: "butcher" },
+      { k: "shop", v: "greengrocer" },
+    ],
+  },
+  {
+    slug: "furniture",
+    name: "Furniture stores",
+    naics: "442110",
+    osm: [{ k: "shop", v: "furniture" }],
+  },
+  {
+    slug: "jewelry",
+    name: "Jewelry stores",
+    naics: "448310",
+    osm: [{ k: "shop", v: "jewelry" }],
+  },
+  {
+    slug: "clothing_boutiques",
+    name: "Clothing boutiques",
+    naics: "448140",
+    osm: [{ k: "shop", v: "clothes" }],
+  },
+  {
+    slug: "money_services",
+    name: "Money transfer & notary services",
+    naics: "522390",
+    osm: [{ k: "shop", v: "money_transfer" }],
+    // Many remittance/notary storefronts are only tagged as a generic office;
+    // require a name that reads as the category, same guard as cleaning/contractors.
+    broadOsm: [{ k: "office", v: "company" }],
+    nameHints: ["envio", "envios", "remesa", "remesas", "notario", "notary", "giros", "money transfer"],
+  },
+  {
+    slug: "tax_prep",
+    name: "Tax preparation services",
+    naics: "541213",
+    osm: [{ k: "office", v: "tax_advisor" }],
+    broadOsm: [{ k: "office", v: "company" }],
+    nameHints: ["tax", "taxes", "income tax", "impuesto", "impuestos"],
+  },
+  {
+    slug: "childcare",
+    name: "Childcare & daycare",
+    naics: "624410",
+    osm: [{ k: "amenity", v: "childcare" }],
+  },
+  {
+    slug: "event_venues",
+    name: "Event & banquet venues",
+    naics: "812990",
+    osm: [{ k: "amenity", v: "events_venue" }],
+  },
+  {
+    slug: "florists",
+    name: "Florists",
+    naics: "453110",
+    osm: [{ k: "shop", v: "florist" }],
+  },
+  {
+    slug: "photography",
+    name: "Photography services",
+    naics: "541921",
+    osm: [{ k: "craft", v: "photographer" }, { k: "shop", v: "photo" }],
+  },
+  {
+    slug: "moving_hauling",
+    name: "Moving & hauling services",
+    naics: "484210",
+    osm: [{ k: "office", v: "moving_company" }],
+    broadOsm: [{ k: "office", v: "company" }],
+    nameHints: ["moving", "movers", "mudanza", "mudanzas", "relocation", "hauling"],
+  },
+  {
+    slug: "used_car_sales",
+    name: "Used car sales",
+    naics: "441120",
+    osm: [{ k: "shop", v: "car" }],
+  },
 ];
 
 export function getIndustry(slug: string): IndustryDef | undefined {
   return INDUSTRIES.find((i) => i.slug === slug);
+}
+
+/**
+ * Loose text match for the no-API scrapers (structured data, directory
+ * pages, feeds), which only have free-text category/name/description —
+ * no OSM-style tags to match on. Used to keep a scraped business tagged
+ * with a task's industry only when its own text plausibly supports it,
+ * the same guard broadOsm/nameHints gives Overpass.
+ */
+export function industryMatchesText(slug: string, ...texts: Array<string | null | undefined>): boolean {
+  const industry = getIndustry(slug);
+  if (!industry) return false;
+  const haystack = texts.filter(Boolean).join(" ").toLowerCase();
+  if (!haystack) return false;
+  const needles = [industry.name.toLowerCase(), industry.slug, ...(industry.nameHints ?? [])];
+  return needles.some((needle) => haystack.includes(needle));
 }
