@@ -30,55 +30,6 @@ interface BatchResult {
   error?: string;
 }
 
-/**
- * Large markets with strong Latino presence (superset of
- * LATINO_CONSTRUCTION_MARKETS — same ACS B03003 rationale), ordered by size.
- * More cities than the daily cron uses on purpose: the rotation needs room
- * so the 30-day dedup window doesn't starve daily volume.
- */
-const VOLUME_MARKETS = [
-  { city: "Houston", state: "TX" },
-  { city: "Los Angeles", state: "CA" },
-  { city: "San Antonio", state: "TX" },
-  { city: "Dallas", state: "TX" },
-  { city: "Phoenix", state: "AZ" },
-  { city: "Chicago", state: "IL" },
-  { city: "Miami", state: "FL" },
-  { city: "El Paso", state: "TX" },
-  { city: "Las Vegas", state: "NV" },
-  { city: "Albuquerque", state: "NM" },
-  { city: "Fresno", state: "CA" },
-  { city: "Austin", state: "TX" },
-  { city: "Fort Worth", state: "TX" },
-  { city: "Tucson", state: "AZ" },
-  { city: "Sacramento", state: "CA" },
-  { city: "San Diego", state: "CA" },
-  { city: "Orlando", state: "FL" },
-  { city: "Tampa", state: "FL" },
-  { city: "Denver", state: "CO" },
-  { city: "San Jose", state: "CA" },
-] as const;
-
-/** Densest OSM categories first — these carry the volume; trades follow. */
-const VOLUME_INDUSTRIES = [
-  "restaurants",
-  "beauty",
-  "auto_repair",
-  "bakeries",
-  "clothing_boutiques",
-  "dental",
-  "furniture",
-  "jewelry",
-  "used_car_sales",
-  "florists",
-  "cleaning",
-  "contractors",
-  "landscaping",
-  "plumbing",
-  "roofing",
-  "tire_shops",
-] as const;
-
 function numberArg(name: string, fallback: number, min: number, max: number): number {
   const prefix = `--${name}=`;
   const raw = process.argv.find((value) => value.startsWith(prefix))?.slice(prefix.length);
@@ -87,10 +38,12 @@ function numberArg(name: string, fallback: number, min: number, max: number): nu
 }
 
 async function main() {
-  const [{ getSql }, { executeScrapeTask }] = await Promise.all([
-    import("../src/lib/db"),
-    import("../src/lib/tasks/runner"),
-  ]);
+  const [{ getSql }, { executeScrapeTask }, { buildVolumeCombos, volumeDayNumber, VOLUME_MARKETS, VOLUME_INDUSTRIES }] =
+    await Promise.all([
+      import("../src/lib/db"),
+      import("../src/lib/tasks/runner"),
+      import("../src/lib/markets/volumeBatch"),
+    ]);
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
 
   const cityCount = numberArg("cities", 10, 1, VOLUME_MARKETS.length);
@@ -102,17 +55,9 @@ async function main() {
   // (docs/overpass-self-hosting.md), which removes the ceiling entirely.
   const concurrency = numberArg("concurrency", 6, 1, 8);
   // Rotate the window by day so consecutive daily runs hit fresh combos.
-  const dayNumber = Math.floor(Date.now() / 86_400_000);
-  const offset = numberArg("offset", dayNumber, 0, 10_000);
+  const offset = numberArg("offset", volumeDayNumber(), 0, 10_000);
 
-  const combos: Array<{ city: string; state: string; industry: string }> = [];
-  for (let c = 0; c < cityCount; c += 1) {
-    const market = VOLUME_MARKETS[(offset + c) % VOLUME_MARKETS.length];
-    for (let i = 0; i < industryCount; i += 1) {
-      const industry = VOLUME_INDUSTRIES[(offset + i) % VOLUME_INDUSTRIES.length];
-      combos.push({ city: market.city, state: market.state, industry });
-    }
-  }
+  const combos = buildVolumeCombos({ cities: cityCount, industries: industryCount, offset });
 
   const sql = getSql();
   const startedAt = Date.now();

@@ -2,6 +2,7 @@ import { getSql } from "@/lib/db";
 import { autoSelectMarkets, dailyNicheKey, getDailyNicheIndustries, type DailyNicheCountry } from "@/lib/markets/dailyNiche";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { inngest } from "../client";
+import { enqueueVolumeBatch } from "./runVolumeBatch";
 
 const MARKETS_PER_COUNTRY = Math.max(1, Number(process.env.DAILY_NICHE_MARKETS ?? "5"));
 const INDUSTRIES_PER_DAY = Math.max(1, Number(process.env.DAILY_NICHE_INDUSTRIES ?? "4"));
@@ -50,6 +51,10 @@ export const runDailyNiche = inngest.createFunction(
     const at = new Date();
     const us = await step.run("queue-us-daily-niche", () => enqueueCountryNiche("US", at));
     const gb = await step.run("queue-gb-daily-niche", () => enqueueCountryNiche("GB", at));
-    return { key: dailyNicheKey(at), searches: [us, gb] };
+    // La captura en volumen (meta de 2.000 leads/día) va como paso de este
+    // cron y no como función propia: el plan de Inngest admite 5 funciones y
+    // la validación es todo-o-nada. Ver runVolumeBatch.ts.
+    const volume = await step.run("queue-volume-batch", () => enqueueVolumeBatch(at));
+    return { key: dailyNicheKey(at), searches: [us, gb], volume };
   },
 );

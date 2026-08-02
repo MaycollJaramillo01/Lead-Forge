@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { neon } from "@neondatabase/serverless";
-import { ArrowRight, CheckCircle2, Clock3, Layers3, Plus, UsersRound, Zap } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock3, Layers3, Mail, Phone, Plus, UsersRound, Zap } from "lucide-react";
+import { getOutreachReadiness } from "@/lib/outreach/readiness";
 
 export const dynamic = "force-dynamic";
+
+/** Meta diaria de captura que sostiene el cron de volumen. */
+const DAILY_LEAD_GOAL = Math.max(1, Number(process.env.DAILY_LEAD_GOAL ?? "2000"));
 
 const STATUS: Record<string, { label: string; className: string }> = {
   completed: { label: "Completado", className: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
@@ -13,12 +17,17 @@ const STATUS: Record<string, { label: string; className: string }> = {
 
 export default async function DashboardPage() {
   const db = neon(process.env.DATABASE_URL!);
-  const [[stats], nicheRows, dayRows, recentTasks] = await Promise.all([
+  const [[stats], nicheRows, dayRows, recentTasks, readiness] = await Promise.all([
     db`SELECT
       (SELECT COUNT(*)::int FROM leads) AS total_leads,
       (SELECT COUNT(*)::int FROM leads WHERE created_at > NOW() - INTERVAL '24 hours') AS today_leads,
       (SELECT COUNT(*)::int FROM scrape_tasks WHERE status = 'completed') AS done_tasks,
-      (SELECT COUNT(*)::int FROM scrape_tasks WHERE status IN ('queued', 'running')) AS running_tasks`,
+      (SELECT COUNT(*)::int FROM scrape_tasks WHERE status IN ('queued', 'running')) AS running_tasks,
+      (SELECT COUNT(*)::int FROM scrape_tasks
+        WHERE status = 'error' AND created_at > NOW() - INTERVAL '24 hours') AS failed_tasks,
+      -- Atascada = 'running' sin avanzar más allá del lock de 15 minutos.
+      (SELECT COUNT(*)::int FROM scrape_tasks
+        WHERE status = 'running' AND created_at < NOW() - INTERVAL '30 minutes') AS stuck_tasks`,
     db`SELECT COALESCE(t.keyword, l.source) AS niche, COUNT(l.id)::int AS count
       FROM leads l LEFT JOIN scrape_tasks t ON t.id = l.task_id
       GROUP BY COALESCE(t.keyword, l.source) ORDER BY count DESC LIMIT 6`,
@@ -27,6 +36,7 @@ export default async function DashboardPage() {
       GROUP BY DATE(created_at), label ORDER BY DATE(created_at)`,
     db`SELECT id, keyword, location, status, leads_count, created_at
       FROM scrape_tasks ORDER BY created_at DESC LIMIT 7`,
+    getOutreachReadiness(),
   ]);
 
   const maxNiche = Math.max(1, ...nicheRows.map((row) => Number(row.count)));
@@ -36,7 +46,10 @@ export default async function DashboardPage() {
     today: Number(stats?.today_leads ?? 0),
     completed: Number(stats?.done_tasks ?? 0),
     running: Number(stats?.running_tasks ?? 0),
+    failed: Number(stats?.failed_tasks ?? 0),
+    stuck: Number(stats?.stuck_tasks ?? 0),
   };
+  const goalPercent = Math.min(100, Math.round((values.today / DAILY_LEAD_GOAL) * 100));
 
   return (
     <div className="space-y-9">
@@ -51,11 +64,47 @@ export default async function DashboardPage() {
         </Link>
       </header>
 
+      {values.stuck > 0 || values.failed > 0 ? (
+        <section className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[0.9rem] border border-amber-300/70 bg-amber-50 px-5 py-4">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700" strokeWidth={1.8} />
+          <p className="text-sm text-amber-900">
+            {values.stuck > 0 ? <><strong className="font-semibold">{values.stuck}</strong> {values.stuck === 1 ? "tarea atascada" : "tareas atascadas"} en ejecución. </> : null}
+            {values.failed > 0 ? <><strong className="font-semibold">{values.failed}</strong> con error en 24 h. </> : null}
+            El reconciliador las reencola automáticamente; si persisten, revisá que la cola en segundo plano esté activa.
+          </p>
+        </section>
+      ) : null}
+
       <section aria-label="Indicadores principales" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={UsersRound} label="Total de leads" value={values.total} featured />
-        <Stat icon={Zap} label="Nuevos en 24 horas" value={values.today} />
-        <Stat icon={CheckCircle2} label="Tareas finalizadas" value={values.completed} />
-        <Stat icon={Clock3} label="En ejecución" value={values.running} />
+        <Stat
+          icon={Zap}
+          label="Capturados hoy"
+          value={values.today}
+          footer={
+            <div className="mt-3">
+              <div className="flex items-baseline justify-between text-xs text-muted-foreground">
+                <span>Meta diaria</span>
+                <span className="font-mono tabular-nums">{goalPercent}% de {DAILY_LEAD_GOAL.toLocaleString("es-MX")}</span>
+              </div>
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className={`h-full rounded-full ${goalPercent >= 100 ? "bg-emerald-600" : "bg-primary"}`} style={{ width: `${Math.max(2, goalPercent)}%` }} />
+              </div>
+            </div>
+          }
+        />
+        <Stat
+          icon={Phone}
+          label="Listos para llamadas"
+          value={readiness.call.ready}
+          footer={<BlockerNote ready={readiness.call.ready} top={readiness.call.blockers[0]} />}
+        />
+        <Stat
+          icon={Mail}
+          label="Listos para cold email"
+          value={readiness.email.ready}
+          footer={<BlockerNote ready={readiness.email.ready} top={readiness.email.blockers[0]} />}
+        />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1.14fr_0.86fr]">
@@ -103,7 +152,13 @@ export default async function DashboardPage() {
 
       <section className="overflow-hidden rounded-[1.25rem] border border-border bg-white/[0.72]">
         <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-5 sm:px-6">
-          <div><h2 className="font-display text-xl font-semibold tracking-[-0.025em]">Tareas recientes</h2><p className="mt-1 text-sm text-muted-foreground">Últimas ejecuciones del sistema</p></div>
+          <div>
+            <h2 className="font-display text-xl font-semibold tracking-[-0.025em]">Tareas recientes</h2>
+            <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span>{values.completed.toLocaleString("es-MX")} finalizadas</span>
+              <span className="flex items-center gap-1.5"><Clock3 className="h-4 w-4" strokeWidth={1.7} />{values.running.toLocaleString("es-MX")} en cola o ejecución</span>
+            </p>
+          </div>
           <Link href="/campaigns" className="flex min-h-11 items-center gap-1 text-sm font-semibold text-primary hover:text-foreground">Ver todas <ArrowRight className="h-4 w-4" /></Link>
         </div>
         <div className="overflow-x-auto">
@@ -133,15 +188,29 @@ export default async function DashboardPage() {
   );
 }
 
-function Stat({ icon: Icon, label, value, featured = false }: { icon: typeof UsersRound; label: string; value: number; featured?: boolean }) {
+function Stat({ icon: Icon, label, value, featured = false, footer }: { icon: typeof UsersRound; label: string; value: number; featured?: boolean; footer?: React.ReactNode }) {
   return (
-    <div className={`rounded-[1.05rem] border p-5 ${featured ? "border-[#17231c] bg-[#17231c] text-white" : "border-border bg-white/[0.72]"}`}>
+    <div className={`flex flex-col rounded-[1.05rem] border p-5 ${featured ? "border-[#17231c] bg-[#17231c] text-white" : "border-border bg-white/[0.72]"}`}>
       <div className="flex items-start justify-between gap-4">
         <p className={`text-sm font-medium ${featured ? "text-white/[0.55]" : "text-muted-foreground"}`}>{label}</p>
         <span className={`rounded-[0.65rem] p-2 ${featured ? "bg-[#b8d49d]/[0.15] text-[#dce9c9]" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" strokeWidth={1.7} /></span>
       </div>
       <p className="mt-6 font-display text-4xl font-semibold tabular-nums tracking-[-0.05em]">{value.toLocaleString("es-MX")}</p>
+      {footer ? <div className="mt-auto">{footer}</div> : null}
     </div>
+  );
+}
+
+/** Por qué un canal está en cero, sin obligar a abrir la página de exportaciones. */
+function BlockerNote({ ready, top }: { ready: number; top?: { label: string; count: number } }) {
+  if (ready > 0 || !top) {
+    return <p className="mt-3 text-xs text-muted-foreground">Descargables en <Link href="/exports" className="font-semibold text-primary hover:underline">exportaciones</Link>.</p>;
+  }
+  return (
+    <p className="mt-3 text-xs leading-5 text-amber-800">
+      {top.count.toLocaleString("es-MX")} frenados: {top.label.toLowerCase()}.{" "}
+      <Link href="/exports" className="font-semibold text-primary hover:underline">Ver detalle</Link>
+    </p>
   );
 }
 
