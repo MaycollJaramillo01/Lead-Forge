@@ -20,7 +20,8 @@
     "sweep:latino-construction": "tsx scripts/run-latino-construction-sweep.ts",
     "outreach:backfill": "tsx scripts/backfill-outreach-readiness.ts",
     "stress:scrape": "tsx scripts/stress-scrape-pipeline.ts",
-    "scrape:bulk-import": "tsx --env-file=.env scripts/import-bulk-licenses.ts"
+    "scrape:bulk-import": "tsx --env-file=.env scripts/import-bulk-licenses.ts",
+    "leads:volume-batch": "tsx --env-file=.env scripts/run-volume-batch.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

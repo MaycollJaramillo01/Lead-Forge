@@ -15,6 +15,8 @@ export interface ScrapeTaskPayload {
   centerLon?: number;
   requirePhone?: boolean;
   dailyNicheKey?: string;
+  /** Fecha (YYYY-MM-DD) de la corrida de captura en volumen que la encoló. */
+  volumeBatchKey?: string;
 }
 
 export function taskLocation(input: ScrapeTaskPayload): string {

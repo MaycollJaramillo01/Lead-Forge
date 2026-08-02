@@ -10,10 +10,22 @@ import type {
 const DEFAULT_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
 ] as const;
 
+let endpointRotation = 0;
+
+/**
+ * Round-robin over the available instances so concurrent tasks spread across
+ * servers instead of all queueing on the first one — each public instance
+ * rate-limits per client, so N servers ≈ N× the safe total concurrency.
+ * A configured OVERPASS_ENDPOINT (e.g. a self-hosted instance) joins the
+ * rotation; postWithFallback still walks the whole list on failure.
+ */
 function endpoints(): string[] {
-  return [...new Set([process.env.OVERPASS_ENDPOINT, ...DEFAULT_ENDPOINTS].filter(Boolean))] as string[];
+  const list = [...new Set([process.env.OVERPASS_ENDPOINT, ...DEFAULT_ENDPOINTS].filter(Boolean))] as string[];
+  const start = endpointRotation++ % list.length;
+  return [...list.slice(start), ...list.slice(0, start)];
 }
 
 interface OverpassElement {

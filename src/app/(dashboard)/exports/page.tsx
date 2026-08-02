@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
+import { getOutreachReadiness } from "@/lib/outreach/readiness";
 import { EmailBatchButton } from "./email-batch-button";
+import { LaneReadinessPanel } from "./lane-readiness";
 import { SmartleadExportButton } from "./smartlead-export-button";
 import { CampaignExportButton } from "./campaign-export-button";
+
+export const dynamic = "force-dynamic";
 
 const exportCards = [
   {
@@ -31,7 +35,8 @@ const exportCards = [
   },
 ];
 
-export default function ExportsPage() {
+export default async function ExportsPage() {
+  const readiness = await getOutreachReadiness();
   return (
     <div className="space-y-9">
       <header>
@@ -39,6 +44,8 @@ export default function ExportsPage() {
         <h1 className="mt-3 max-w-3xl font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Un prospecto, un canal coordinado.</h1>
         <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Los exports de campaña reservan cada lead en su canal preferido. Un registro con email y teléfono no puede descargarse después para el otro canal sin liberar primero su batch.</p>
       </header>
+
+      <LaneReadinessPanel readiness={readiness} />
 
       <section className="rounded-[1.25rem] bg-[#17231c] p-6 text-white sm:p-8">
         <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">EMAIL EN LOTE</p>

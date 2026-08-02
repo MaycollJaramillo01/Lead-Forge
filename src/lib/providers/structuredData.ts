@@ -237,19 +237,35 @@ function toLead(b: StructuredBusiness, industrySlug: string, country: "US" | "GB
 }
 
 /**
- * Discovers businesses from operator-configured pages/sites that publish
- * schema.org JSON-LD, microdata, or h-card markup — documented web standards,
- * not a guessed page template. Chamber-of-commerce directories on
- * GrowthZone/ChamberMaster (3,000+ chambers) publish LocalBusiness microdata,
- * so one seed URL per chamber category page reaches all of them with no
- * per-chamber CSS selectors. Under development: ships with zero seeds
- * (STRUCTURED_DATA_SOURCES unset -> no-op); add seeds once you've picked
- * real directory sites for your markets.
+ * San Antonio Chamber of Commerce (TX), Automotive & Marine > Auto Repair &
+ * Service category — fetched live during research and confirmed to carry
+ * real schema.org LocalBusiness microdata (e.g. "Principle BMW of San
+ * Antonio", real phone/address/website). One concrete, verified seed so
+ * this provider does something out of the box.
+ */
+const DEFAULT_STRUCTURED_DATA_SOURCES: StructuredDataSeed[] = [
+  {
+    url: "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938",
+    city: "San Antonio",
+    state: "TX",
+  },
+];
+
+/**
+ * Discovers businesses from pages/sites that publish schema.org JSON-LD,
+ * microdata, or h-card markup — documented web standards, not a guessed page
+ * template. Chamber-of-commerce directories on GrowthZone/ChamberMaster
+ * (3,000+ chambers) publish LocalBusiness microdata, so one seed URL per
+ * chamber category page reaches all of them with no per-chamber CSS
+ * selectors. Ships with DEFAULT_STRUCTURED_DATA_SOURCES (real,
+ * live-verified) so this fires with zero setup;
+ * STRUCTURED_DATA_SOURCES adds more seeds on top — see docs/no-api-scraping.md.
  */
 export const structuredDataProvider: DiscoveryProvider = {
   name: "structured_data",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
-    const seeds = parseJsonArrayEnv<StructuredDataSeed>("STRUCTURED_DATA_SOURCES").filter((seed) => {
+    const configured = [...DEFAULT_STRUCTURED_DATA_SOURCES, ...parseJsonArrayEnv<StructuredDataSeed>("STRUCTURED_DATA_SOURCES")];
+    const seeds = configured.filter((seed) => {
       const cityOk = !seed.city || !p.city || seed.city.toLowerCase() === p.city.toLowerCase();
       const stateOk = !seed.state || !p.state || seed.state.toLowerCase() === p.state.toLowerCase();
       return (seed.url || seed.sitemapRoot) && cityOk && stateOk;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   extractHCardBusinesses,
   extractJsonLdBusinesses,
@@ -6,6 +6,22 @@ import {
   extractSitemapUrls,
   structuredDataProvider,
 } from "@/lib/providers/structuredData";
+
+const { fetchPublicPage } = vi.hoisted(() => ({ fetchPublicPage: vi.fn() }));
+vi.mock("@/lib/providers/scrapeFetch", () => ({
+  fetchPublicPage,
+  politeDelay: vi.fn(async () => undefined),
+  parseJsonArrayEnv: (envVar: string) => {
+    const raw = process.env[envVar];
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  },
+}));
+vi.mock("@/lib/usage/log", () => ({ logUsage: vi.fn(async () => undefined), requestHash: vi.fn(() => "hash") }));
 
 describe("extractJsonLdBusinesses", () => {
   it("extracts a LocalBusiness block with a full PostalAddress", () => {
@@ -184,11 +200,41 @@ describe("extractSitemapUrls", () => {
   });
 });
 
+const SAN_ANTONIO_DEFAULT_URL =
+  "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938";
+const ROOFING_MICRODATA_HTML = `<div itemscope itemtype="http://schema.org/LocalBusiness">
+  <span itemprop="name">Alamo Roofing Co</span>
+  <span itemprop="telephone">555-1000</span>
+</div>`;
+
 describe("structuredDataProvider", () => {
-  it("returns [] without fetching anything when no sources are configured", async () => {
+  beforeEach(() => {
+    fetchPublicPage.mockReset();
     vi.stubEnv("STRUCTURED_DATA_SOURCES", "");
+  });
+
+  it("uses the built-in San Antonio default seed for a matching city/state task", async () => {
+    fetchPublicPage.mockResolvedValue({ body: ROOFING_MICRODATA_HTML, status: 200, finalUrl: SAN_ANTONIO_DEFAULT_URL });
+    const leads = await structuredDataProvider.discover({ industry: "roofing", city: "San Antonio", state: "TX" });
+    expect(fetchPublicPage).toHaveBeenCalledWith(SAN_ANTONIO_DEFAULT_URL);
+    expect(leads).toHaveLength(1);
+    expect(leads[0].business_name).toBe("Alamo Roofing Co");
+  });
+
+  it("skips the default seed (no fetch at all) for a task in a different city", async () => {
     const leads = await structuredDataProvider.discover({ industry: "roofing", city: "Dallas", state: "TX" });
+    expect(fetchPublicPage).not.toHaveBeenCalled();
     expect(leads).toEqual([]);
-    vi.unstubAllEnvs();
+  });
+
+  it("merges an env-configured seed on top of the default", async () => {
+    vi.stubEnv(
+      "STRUCTURED_DATA_SOURCES",
+      JSON.stringify([{ url: "https://extra-directory.example.com/listing/1", city: "San Antonio", state: "TX" }]),
+    );
+    fetchPublicPage.mockResolvedValue(null);
+    await structuredDataProvider.discover({ industry: "roofing", city: "San Antonio", state: "TX" });
+    expect(fetchPublicPage).toHaveBeenCalledWith(SAN_ANTONIO_DEFAULT_URL);
+    expect(fetchPublicPage).toHaveBeenCalledWith("https://extra-directory.example.com/listing/1");
   });
 });
