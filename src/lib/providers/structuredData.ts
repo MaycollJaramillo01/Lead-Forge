@@ -133,6 +133,68 @@ export function extractHCardBusinesses(html: string, pageUrl: string): Structure
   return out;
 }
 
+const SCHEMA_TYPE_URL = /schema\.org\/(\w+)/i;
+
+/**
+ * Pure: schema.org microdata (itemscope/itemtype/itemprop attributes) — the
+ * format GrowthZone/ChamberMaster chamber-of-commerce directories use across
+ * 3,000+ chamber sites (verified against a real chamber directory's HTML),
+ * so this one function reaches all of them once given a listing-page URL —
+ * no per-chamber CSS selectors. Unit-tested.
+ */
+export function extractMicrodataBusinesses(html: string, pageUrl: string): StructuredBusiness[] {
+  const $ = cheerio.load(html);
+  const out: StructuredBusiness[] = [];
+  $("[itemscope][itemtype]").each((_, el) => {
+    const scope = $(el);
+    const types = (scope.attr("itemtype") ?? "")
+      .split(/\s+/)
+      .map((t) => (t.match(SCHEMA_TYPE_URL)?.[1] ?? "").toLowerCase())
+      .filter(Boolean);
+    if (!types.some((t) => t === "localbusiness" || t === "organization" || t in SCHEMA_TYPE_TO_INDUSTRY)) return;
+
+    // .find() also reaches itemprops of a nested itemscope (e.g. a PostalAddress
+    // inside this LocalBusiness) — fine here since a directory card has exactly
+    // one address, but it's why this stays a single first()-per-prop lookup
+    // rather than a strict microdata-scope walker.
+    const prop = (itemprop: string): string => {
+      const node = scope.find(`[itemprop="${itemprop}"]`).first();
+      return (node.attr("content") ?? node.text()).trim();
+    };
+    const propHref = (itemprop: string): string =>
+      scope.find(`[itemprop="${itemprop}"]`).first().attr("href")?.trim() ?? "";
+
+    const name = prop("name");
+    if (!name) return;
+
+    // Sites (GrowthZone included) often point `url` at their own profile page
+    // and `sameAs` at the business's real external site — prefer sameAs, and
+    // drop whichever resolves back to this same page's own host.
+    let website = propHref("sameAs") || prop("sameAs") || propHref("url") || prop("url");
+    if (website) {
+      try {
+        const resolved = new URL(website, pageUrl);
+        website = resolved.hostname === new URL(pageUrl).hostname ? "" : resolved.toString();
+      } catch {
+        website = "";
+      }
+    }
+
+    out.push({
+      name,
+      phone: prop("telephone"),
+      website,
+      address: prop("streetAddress"),
+      city: prop("addressLocality"),
+      state: prop("addressRegion"),
+      zip: prop("postalCode"),
+      category: types.find((t) => !GENERIC_TYPES.has(t)) ?? types[0] ?? "",
+      sourceUrl: pageUrl,
+    });
+  });
+  return out;
+}
+
 /** Pure: sitemap.xml / sitemap index -> child URLs (one level of nested indexes). Unit-tested. */
 export function extractSitemapUrls(xml: string): string[] {
   const $ = cheerio.load(xml, { xmlMode: true });
@@ -176,8 +238,11 @@ function toLead(b: StructuredBusiness, industrySlug: string, country: "US" | "GB
 
 /**
  * Discovers businesses from operator-configured pages/sites that publish
- * schema.org JSON-LD or h-card markup — a documented web standard, not a
- * guessed page template. Under development: ships with zero seeds
+ * schema.org JSON-LD, microdata, or h-card markup — documented web standards,
+ * not a guessed page template. Chamber-of-commerce directories on
+ * GrowthZone/ChamberMaster (3,000+ chambers) publish LocalBusiness microdata,
+ * so one seed URL per chamber category page reaches all of them with no
+ * per-chamber CSS selectors. Under development: ships with zero seeds
  * (STRUCTURED_DATA_SOURCES unset -> no-op); add seeds once you've picked
  * real directory sites for your markets.
  */
@@ -212,6 +277,7 @@ export const structuredDataProvider: DiscoveryProvider = {
         const businesses = [
           ...extractJsonLdBusinesses(page.body, page.finalUrl),
           ...extractHCardBusinesses(page.body, page.finalUrl),
+          ...extractMicrodataBusinesses(page.body, page.finalUrl),
         ];
         for (const business of businesses) {
           const industrySlug = resolveIndustrySlug(business, p.industry);

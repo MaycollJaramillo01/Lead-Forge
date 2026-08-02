@@ -318,6 +318,23 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
   return leadId;
 }
 
+/**
+ * Runs already-discovered leads through the same chain-filter, dedupe,
+ * audit, score and persist pipeline a live scrape task uses — for callers
+ * that source NormalizedLeads outside the per-city discover() fan-out (e.g.
+ * scripts/import-bulk-licenses.ts, which parses an entire state's license
+ * file in one shot instead of querying per task).
+ */
+export async function ingestDiscoveredLeads(
+  taskId: string,
+  leads: NormalizedLead[],
+  requirePhone = false,
+): Promise<number> {
+  const ranked = await auditDiscoveredLeads(leads, requirePhone);
+  for (const lead of ranked) await persistLead(taskId, lead);
+  return ranked.length;
+}
+
 export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
   const sql = getSql();
   const existingRows = await sql`
@@ -353,8 +370,7 @@ export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
       WHERE id = ${taskId}
     `;
     const discovered = await discover(input);
-    const ranked = await auditDiscoveredLeads(discovered, Boolean(input.requirePhone));
-    for (const lead of ranked) await persistLead(taskId, lead);
+    await ingestDiscoveredLeads(taskId, discovered, Boolean(input.requirePhone));
 
     const countRows = await sql`
       SELECT COUNT(*)::int AS count FROM task_leads WHERE task_id = ${taskId}

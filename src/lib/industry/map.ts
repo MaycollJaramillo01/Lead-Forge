@@ -102,6 +102,10 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Beauty salons",
     naics: "812112",
     osm: [{ k: "shop", v: "hairdresser" }, { k: "shop", v: "beauty" }],
+    // Cosmetology license-board extracts categorize by specialty (Nail
+    // Specialist, Face Specialist, ...), none of which literally say
+    // "beauty" — needed for bulk CSV / directory sources to match at all.
+    nameHints: ["salon", "hair", "nail", "spa", "barber", "cosmetolog", "esthetic", "beauty"],
   },
   {
     slug: "dental",

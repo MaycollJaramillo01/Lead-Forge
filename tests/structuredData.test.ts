@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   extractHCardBusinesses,
   extractJsonLdBusinesses,
+  extractMicrodataBusinesses,
   extractSitemapUrls,
   structuredDataProvider,
 } from "@/lib/providers/structuredData";
@@ -77,6 +78,91 @@ describe("extractHCardBusinesses", () => {
 
   it("returns nothing when there is no h-card on the page", () => {
     expect(extractHCardBusinesses("<html><body>no cards here</body></html>", "https://example.com")).toEqual([]);
+  });
+});
+
+// Trimmed from a real GrowthZone/ChamberMaster chamber-of-commerce directory
+// card (San Antonio Chamber of Commerce, captured live) — real class names
+// and itemprop structure, not a guessed template.
+const GROWTHZONE_CARD_HTML = `<div class="row gz-cards gz-directory-cards">
+  <div class="card gz-directory-card" itemscope itemtype="http://schema.org/LocalBusiness">
+    <div class="card-body gz-directory-card-body">
+      <h5 class="card-title gz-card-title" itemprop="name">
+        <a href="//sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Details/principle-bmw-of-san-antonio-2859080" itemprop="url">Principle BMW of San Antonio</a>
+      </h5>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item gz-card-address">
+          <a href="https://www.google.com/maps/place/..." class="card-link" itemprop="address" itemscope itemtype="http://schema.org/PostalAddress">
+            <span itemprop="streetAddress">153 Treeline Park, Suite 100</span>
+            <span itemprop="addressLocality">San Antonio</span>
+            <span itemprop="addressRegion">TX</span>
+            <span itemprop="postalCode">78209</span>
+          </a>
+        </li>
+        <li class="list-group-item gz-card-phone">
+          <a href="tel:2104373977" class="card-link"><span itemprop="telephone">(210) 437-3977</span></a>
+        </li>
+        <li class="list-group-item gz-card-website">
+          <a href="http://www.bmwsa.com/" class="card-link" itemprop="sameAs">Visit Website</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>`;
+const GROWTHZONE_PAGE_URL =
+  "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938";
+
+describe("extractMicrodataBusinesses", () => {
+  it("extracts a real GrowthZone chamber directory card via itemprop attributes", () => {
+    const [b] = extractMicrodataBusinesses(GROWTHZONE_CARD_HTML, GROWTHZONE_PAGE_URL);
+    expect(b).toMatchObject({
+      name: "Principle BMW of San Antonio",
+      phone: "(210) 437-3977",
+      address: "153 Treeline Park, Suite 100",
+      city: "San Antonio",
+      state: "TX",
+      zip: "78209",
+      category: "localbusiness",
+    });
+  });
+
+  it("prefers sameAs over url, since GrowthZone points url at its own profile page", () => {
+    const [b] = extractMicrodataBusinesses(GROWTHZONE_CARD_HTML, GROWTHZONE_PAGE_URL);
+    expect(b.website).toBe("http://www.bmwsa.com/");
+  });
+
+  it("drops a website that resolves back to the listing page's own host", () => {
+    const html = `<div itemscope itemtype="http://schema.org/LocalBusiness">
+      <span itemprop="name">Self-Link Co</span>
+      <a itemprop="url" href="/memberdirectory/Details/self-link-co-1">profile</a>
+    </div>`;
+    const [b] = extractMicrodataBusinesses(html, GROWTHZONE_PAGE_URL);
+    expect(b.website).toBe("");
+  });
+
+  it("reads an itemprop from a content attribute (meta-tag style) when present", () => {
+    const html = `<div itemscope itemtype="http://schema.org/LocalBusiness">
+      <span itemprop="name">Meta Phone Co</span>
+      <meta itemprop="telephone" content="555-9999">
+    </div>`;
+    const [b] = extractMicrodataBusinesses(html, "https://example.com");
+    expect(b.phone).toBe("555-9999");
+  });
+
+  it("maps a specific schema.org subtype into the category field", () => {
+    const html = `<div itemscope itemtype="http://schema.org/Plumber"><span itemprop="name">Joe's Plumbing</span></div>`;
+    const [b] = extractMicrodataBusinesses(html, "https://example.com");
+    expect(b.category).toBe("plumber");
+  });
+
+  it("requires a name and ignores non-business itemtypes", () => {
+    const html = `<div itemscope itemtype="http://schema.org/BreadcrumbList"><span itemprop="name">Home</span></div>
+      <div itemscope itemtype="http://schema.org/LocalBusiness"></div>`;
+    expect(extractMicrodataBusinesses(html, "https://example.com")).toEqual([]);
+  });
+
+  it("returns [] when the page has no microdata", () => {
+    expect(extractMicrodataBusinesses("<html><body>plain page</body></html>", "https://example.com")).toEqual([]);
   });
 });
 
