@@ -1,4 +1,4 @@
-# Descubrimiento sin API (bajo desarrollo)
+# Descubrimiento sin API
 
 Por qué: el descubrimiento persistente hoy depende de Overpass público y,
 opcionalmente, Geoapify — ambos con cuota o disponibilidad fuera de nuestro
@@ -9,12 +9,26 @@ cheerio (ya usados por `src/lib/audit`), no una API con cuota o clave.
 
 Las cuatro viven en `src/lib/providers/` junto a Overpass/Geoapify, implementan
 la misma interfaz `DiscoveryProvider` y ya están conectadas en
-`src/lib/tasks/runner.ts`. **Ninguna hace una sola request hasta que se
-configure su variable de entorno** — sin config, `discover()` devuelve `[]`
-de inmediato. Eso es lo que "bajo desarrollo" significa en la práctica: el
-motor de cada una está completo y probado (`tests/structuredData.test.ts`,
-`tests/directoryEngine.test.ts`, `tests/businessFeed.test.ts`), pero no traen
-ninguna fuente real precargada — hay que sumarlas por mercado.
+`src/lib/tasks/runner.ts`. Estado real de cada una, no supuesto:
+
+| Fuente | Estado | Qué hace sin ninguna config |
+|---|---|---|
+| `structured_data` | **Activa** | Escrapea la Cámara de San Antonio (verificada en vivo) para tareas de San Antonio, TX |
+| `chamber_directory` | **Activa** | Escrapea 7 categorías reales de la Cámara de Reno-Sparks (roofing, contractors, plumbing, hvac, painting, landscaping, cleaning) para tareas de Reno, NV |
+| `license_registry` | Bajo desarrollo | `[]` — no encontramos todavía un buscador de licencias que devuelva resultados HTML con un GET anónimo (Florida/Texas/California resultaron ser descargas de archivo completo, no formularios de búsqueda — ver sección 5) |
+| `business_feed` | Bajo desarrollo | `[]` — no verificamos todavía un feed RSS/Atom real de "nuevo socio" |
+
+`STRUCTURED_DATA_SOURCES` y `CHAMBER_DIRECTORY_SOURCES` **suman** fuentes
+arriba de esas por defecto, no las reemplazan — no hay forma de desactivar
+las fuentes por defecto sin editar el código (`DEFAULT_STRUCTURED_DATA_SOURCES`
+en `structuredData.ts`, `DEFAULT_CHAMBER_SOURCES` en `chamberDirectory.ts`).
+`license_registry` y `business_feed` siguen sin ninguna fuente precargada:
+sin `LICENSE_REGISTRY_SOURCES`/`BUSINESS_FEED_SOURCES`, `discover()` devuelve
+`[]` de inmediato para esas dos.
+
+El motor de las cuatro está completo y probado
+(`tests/structuredData.test.ts`, `tests/chamberDirectory.test.ts`,
+`tests/directoryEngine.test.ts`, `tests/businessFeed.test.ts`).
 
 Hay una quinta forma, `bulkCsv.ts` + `scripts/import-bulk-licenses.ts`
 (sección 5), con una forma distinta: no hace requests paginados, descarga un
@@ -73,11 +87,13 @@ selector CSS por sitio (eso es lo que hace `extractMicrodataBusinesses`,
 verificado con HTML real de la Cámara de Comercio de San Antonio, que ya está
 en `LATINO_CONSTRUCTION_MARKETS`).
 
+San Antonio ya viene incluida por defecto (`DEFAULT_STRUCTURED_DATA_SOURCES`
+en el código) — `STRUCTURED_DATA_SOURCES` es para sumar más ciudades encima:
+
 ```
 STRUCTURED_DATA_SOURCES=[
   {"url": "https://directorio-ejemplo.com/negocios/acme-roofing"},
-  {"sitemapRoot": "https://directorio-ejemplo.com", "city": "Dallas", "state": "TX"},
-  {"url": "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938", "city": "San Antonio", "state": "TX"}
+  {"sitemapRoot": "https://directorio-ejemplo.com", "city": "Dallas", "state": "TX"}
 ]
 ```
 
@@ -110,28 +126,42 @@ que menos mantenimiento pide** porque lee microdata en vez de clases CSS.
 Usá `chamber_directory` cuando el sitio no publica microdata, o cuando
 necesitás la categoría real del `.gz-cat` (GrowthZone la expone solo como
 texto plano, sin `itemprop`, así que el extractor de datos estructurados no
-la ve). Selectores reales verificados contra la Cámara de San Antonio:
+la ve).
+
+**Ya viene activa por defecto** con la Cámara de Comercio de Reno-Sparks
+(NV) — 7 categorías reales verificadas en vivo: roofing (2 negocios),
+contractors (13), plumbing (6), hvac (2), painting (4), landscaping (4),
+cleaning (4). `CHAMBER_DIRECTORY_SOURCES` suma más cámaras encima; formato
+(selectores reales, misma plantilla GrowthZone que Reno-Sparks y San
+Antonio):
 
 ```
 CHAMBER_DIRECTORY_SOURCES=[{
-  "id": "san-antonio-chamber-auto",
-  "listUrl": "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820?cid=480938",
+  "id": "otra-camara-roofing",
+  "listUrl": "https://otra-camara-ejemplo.growthzoneapp.com/member-directory/Search/roofing-123456",
   "rowSelector": ".card.gz-directory-card",
   "nameSelector": ".gz-card-title",
-  "phoneSelector": ".gz-card-phone",
+  "phoneSelector": "[itemprop=\"telephone\"]",
   "websiteSelector": ".gz-card-website a",
-  "addressSelector": ".gz-card-address",
+  "addressSelector": "[itemprop=\"streetAddress\"]",
+  "citySelector": "[itemprop=\"addressLocality\"]",
+  "stateSelector": "[itemprop=\"addressRegion\"]",
+  "zipSelector": "[itemprop=\"postalCode\"]",
   "categorySelector": ".gz-card-cat .gz-cat",
   "linkSelector": ".gz-card-title a",
-  "city": "San Antonio",
-  "state": "TX"
+  "city": "Otra Ciudad",
+  "state": "XX"
 }]
 ```
 
-`listUrl` tiene que ser la página de resultados de **una** categoría — cada
-categoría de la cámara tiene su propio `cid` numérico, que se encuentra
-visitando primero `.../memberdirectory` (el índice de categorías) e
-inspeccionando los links de cada categoría/subcategoría.
+`listUrl` tiene que ser la página de resultados de **una** categoría. Para
+una cámara GrowthZone nueva: visitá primero su `/member-directory` o
+`/memberdirectory` (varía por cámara — algunas usan guion, otras no) y
+fijate si cada categoría del índice ya es una página de resultados en sí
+misma (como Reno-Sparks: `Search/roofing-684999`, sin parámetros) o si hace
+falta un `?cid=` de subcategoría (como San Antonio: categorías amplias tipo
+"Automotive & Marine" que a su vez tienen subcategorías con su propio
+`cid`).
 
 ## 3. Registros públicos de licencias (`license_registry`)
 
