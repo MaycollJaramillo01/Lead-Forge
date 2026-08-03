@@ -5,7 +5,7 @@ import type { OutreachReadiness } from "@/lib/outreach/readiness";
 const number = new Intl.NumberFormat("es-MX");
 
 export interface DashboardData {
-  totals: { total: number; today: number; completed: number; running: number; failed: number; stuck: number };
+  totals: { total: number; today: number; completed: number; running: number; failed: number; stuck: number; zeroMarkets: number };
   goal: number;
   niches: Array<{ niche: string; count: number }>;
   days: Array<{ label: string; day: string; count: number }>;
@@ -151,13 +151,14 @@ export function DashboardView({ totals, goal, niches, days, tasks, readiness }: 
         </Link>
       </header>
 
-      {totals.stuck > 0 || totals.failed > 0 ? (
+      {totals.stuck > 0 || totals.failed > 0 || totals.zeroMarkets > 0 ? (
         <div className="flex items-start gap-3 rounded-[0.9rem] border border-amber-300/70 bg-amber-50 px-5 py-4">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" strokeWidth={1.8} />
           <p className="text-sm leading-6 text-amber-900">
             {totals.stuck > 0 ? <><strong className="font-semibold">{totals.stuck}</strong> {totals.stuck === 1 ? "tarea atascada" : "tareas atascadas"}. </> : null}
             {totals.failed > 0 ? <><strong className="font-semibold">{totals.failed}</strong> con error en 24 h. </> : null}
-            El reconciliador las reencola automáticamente; si persisten, revisá que la cola en segundo plano esté activa.
+            {totals.zeroMarkets > 0 ? <><strong className="font-semibold">{totals.zeroMarkets}</strong> {totals.zeroMarkets === 1 ? "mercado que antes producía devolvió" : "mercados que antes producían devolvieron"} cero en 24 h — puede ser dedupe normal o un límite geográfico roto. </> : null}
+            El reconciliador reencola lo atascado; si persiste, revisá la cola en segundo plano.
           </p>
         </div>
       ) : null}

@@ -5,6 +5,7 @@ import {
   classifyChannel,
   resolveLeadTimeZone,
 } from "@/lib/outreach/channel";
+import { emailEligibilitySql } from "@/lib/outreach/emailCompliance";
 import { leadsQuerySchema } from "@/lib/validation";
 import { buildCsv } from "@/lib/outreach/csv";
 import { recordSecurityEvent } from "@/lib/security/audit-log";
@@ -320,6 +321,9 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   }
   if (format === "email") {
     conditions.push(emailReady);
+    // Base legal por país (CASL/PECR): sin esto, exportar leads CA/GB a una
+    // campaña de email expone a sanciones directas. Ver emailCompliance.ts.
+    conditions.push(emailEligibilitySql("l"));
     conditions.push(`
       NOT EXISTS (
         SELECT 1 FROM contact_suppressions cs

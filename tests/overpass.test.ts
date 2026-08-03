@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass";
+import { buildAreaProbeQL, buildOverpassQL, parseOverpassResponse, probeFoundArea } from "@/lib/providers/overpass";
 
 describe("buildOverpassQL", () => {
   it("builds a city-area query (zero geocoding) for roofing in Dallas TX", () => {
@@ -67,6 +67,33 @@ describe("buildOverpassQL", () => {
   });
 
   it("throws on unknown industry", () => {
+    expect(() => buildOverpassQL("aliens", { industry: "aliens", city: "Dallas" })).toThrow();
+  });
+});
+
+describe("buildAreaProbeQL / probeFoundArea (guardia contra el cero silencioso)", () => {
+  it("genera el probe solo para búsquedas por ciudad", () => {
+    expect(buildAreaProbeQL({ industry: "restaurants", city: "Toronto", state: "ON", country: "CA" }))
+      .toContain(".searchArea out count;");
+    expect(buildAreaProbeQL({ industry: "restaurants", bbox: [1, 2, 3, 4] })).toBeNull();
+    expect(buildAreaProbeQL({ industry: "restaurants", center: { lat: 1, lon: 2 }, radiusKm: 5 })).toBeNull();
+  });
+
+  it("interpreta la respuesta out count de Overpass (verificada en vivo)", () => {
+    // Shape real: Toronto -> areas 1; ciudad inexistente -> areas 0.
+    expect(probeFoundArea({ elements: [{ type: "count", id: 0, tags: { areas: "1", total: "1" } } as never] })).toBe(true);
+    expect(probeFoundArea({ elements: [{ type: "count", id: 0, tags: { areas: "0", total: "0" } } as never] })).toBe(false);
+    expect(probeFoundArea({ elements: [] })).toBe(false);
+  });
+
+  it("no genera probe redundante para el caso ya resuelto por alias", () => {
+    const ql = buildAreaProbeQL({ industry: "restaurants", city: "London", state: "Greater London", country: "GB" });
+    expect(ql).toContain('area["name"="Greater London"]');
+  });
+});
+
+describe("errores de industria", () => {
+  it("throws on unknown industry (probe path included)", () => {
     expect(() => buildOverpassQL("aliens", { industry: "aliens", city: "Dallas" })).toThrow();
   });
 });

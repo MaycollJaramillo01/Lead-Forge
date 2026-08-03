@@ -226,6 +226,28 @@ async function postWithFallback(ql: string): Promise<OverpassResponse> {
   throw new Error(`Overpass no está disponible (HTTP ${lastStatus || "sin respuesta"})${detail}`);
 }
 
+/**
+ * Consulta mínima que verifica si el límite administrativo de la ciudad
+ * existe. Se usa solo cuando una búsqueda por ciudad devuelve cero: cero con
+ * área válida es un resultado legítimo (dedupe, zona sin negocios); cero con
+ * área inexistente es un error de configuración que debe sonar fuerte. Sin
+ * esta distinción, Londres capturó cero en silencio durante meses porque su
+ * límite en OSM se llama "Greater London".
+ */
+export function buildAreaProbeQL(p: DiscoveryParams): string | null {
+  if (!p.city || p.bbox || (p.center && p.radiusKm)) return null;
+  const { preamble } = resolveArea(p);
+  return `[out:json][timeout:25];\n${preamble}.searchArea out count;`;
+}
+
+/** Cuenta de áreas del probe; el shape de out count es un elemento type:"count". */
+export function probeFoundArea(json: OverpassResponse): boolean {
+  const count = (json.elements ?? []).find(
+    (el) => (el as { type?: string }).type === "count",
+  ) as { tags?: { areas?: string; total?: string } } | undefined;
+  return Number(count?.tags?.areas ?? count?.tags?.total ?? 0) > 0;
+}
+
 export const overpassProvider: DiscoveryProvider = {
   name: "openstreetmap",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
@@ -237,6 +259,21 @@ export const overpassProvider: DiscoveryProvider = {
       httpStatus: 200,
       requestHash: requestHash({ ql }),
     });
-    return parseOverpassResponse(json, p.industry, p.country ?? "US");
+    const leads = parseOverpassResponse(json, p.industry, p.country ?? "US");
+
+    if (!leads.length) {
+      const probe = buildAreaProbeQL(p);
+      if (probe) {
+        const probeJson = await postWithFallback(probe);
+        if (!probeFoundArea(probeJson)) {
+          throw new Error(
+            `Overpass no encontró el límite administrativo "${p.city}"` +
+            `${p.state ? ` (${p.state})` : ""} en ${p.country ?? "US"}. ` +
+            "Verificá el nombre real del área en OSM o agregalo a OSM_CITY_ALIASES.",
+          );
+        }
+      }
+    }
+    return leads;
   },
 };

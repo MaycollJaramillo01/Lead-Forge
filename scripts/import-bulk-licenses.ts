@@ -29,12 +29,13 @@ import { ingestDiscoveredLeads } from "@/lib/tasks/runner";
  *   here once confirmed reachable.
  */
 const BULK_SOURCES: BulkCsvSource[] = [
-  {
-    id: "fl-dbpr-cosmetology",
-    url: "https://www2.myfloridalicense.com/sto/file_download/extracts/cosmetology.csv",
-    country: "US",
-    columns: { name: 4, category: 2, licenseNumber: 3, address: 5, cityStateZip: 7 },
-  },
+  // RETIRADA la fuente fl-dbpr-cosmetology: eran licencias de PERSONAS
+  // físicas (nombre + domicilio particular), no de establecimientos — el
+  // pasivo de datos personales más claro que podía entrar a la base
+  // (FDBR/leyes estatales de EE. UU.). Verificado el 2026-08-03 que nunca
+  // se importó (0 filas con source bulk_csv:fl-dbpr-cosmetology). Solo
+  // reincorporar una fuente de Florida cuando sea el extracto a nivel de
+  // ESTABLECIMIENTO, y documentando la base legal en docs/data-retention.md.
   /**
    * Toronto, licencias comerciales (open.toronto.ca, portal CKAN). La mejor
    * fuente masiva verificada hasta ahora: descargada y medida el 2026-08-02

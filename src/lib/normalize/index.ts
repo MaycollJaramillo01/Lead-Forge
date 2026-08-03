@@ -39,14 +39,29 @@ export function normalizeZip(raw: string | null | undefined, country: SupportedC
     : (raw ?? "").replace(/\s+/g, "").toUpperCase().slice(0, 8);
 }
 
-/** dedupeKey = slug(name) | zip | last7(phone). Stable across sources. */
+/**
+ * dedupeKey = slug(name) | zip | last7(phone). Stable across sources.
+ *
+ * Cuando faltan el postal Y el teléfono, la clave degeneraba a solo-nombre y
+ * dos negocios reales homónimos en ciudades distintas colisionaban ("The Red
+ * Lion" es el nombre de pub más común del Reino Unido — y GB tiene 44,5% de
+ * leads sin postal y 87,6% sin teléfono). En ese caso, y SOLO en ese caso, el
+ * segmento medio pasa a ser la ciudad (`c:<slug>`): las claves de leads con
+ * postal o teléfono no cambian, así que no se invalida nada de lo existente.
+ */
 export function buildDedupeKey(
   name: string,
   zip: string | null | undefined,
   phone: string | null | undefined,
   country: SupportedCountry = "US",
+  city?: string | null,
 ): string {
-  return [slug(name), normalizeZip(zip, country), last7(normalizePhone(phone, country))].join("|");
+  const zipSegment = normalizeZip(zip, country);
+  const phoneSegment = last7(normalizePhone(phone, country));
+  const middle = !zipSegment && !phoneSegment && city?.trim()
+    ? `c:${slug(city)}`
+    : zipSegment;
+  return [slug(name), middle, phoneSegment].join("|");
 }
 
 /** Normalize a website URL; "" if absent/garbage. Lowercases host, adds https. */

@@ -505,15 +505,109 @@ procesarse hasta el scraping normal.
 
 ## 9. Recomendaciones por impacto
 
-| # | Acción | Por qué |
+| # | Acción | Estado |
 |---|---|---|
-| 1 | Contratar depuración DNC de CA y GB | Sin esto ningún lead de esos países es llamable, por más teléfono que tenga |
-| 2 | Agregar Canadá a la interfaz y a los crons | El backend ya está listo; es exponerlo |
-| 3 | Quitar el filtro `country = 'US'` del enriquecimiento de email | Habilita el segundo canal fuera de EE. UU. |
-| 4 | Volver a correr Londres | Solo restaurantes son 6.040 |
-| 5 | Revisar el resto de ciudades británicas | Mismo criterio que destapó Londres |
-| 6 | Sumar fuentes sin API para CA y GB | Hoy dependen de una sola fuente |
-| 7 | Corregir el idioma de Google Places para CA | Hoy busca en español donde corresponde inglés/francés |
-| 8 | Sumar cadenas canadienses al filtro | Evitar Tim Hortons y similares |
-| 9 | Paralelizar el guardado | Ciudades grandes tardan demasiado |
-| 10 | Reprocesar los leads con categoría mal anotada | Limpiar el efecto de los falsos positivos |
+| 1 | Contratar depuración DNC de CA y GB | Pendiente (decisión de negocio) |
+| 2 | Agregar Canadá a la interfaz y a los crons | Pendiente |
+| 3 | ~~Quitar el filtro `country='US'` del enriquecimiento~~ **Rehecho con marco legal** (ver 10.1) | **Implementado** |
+| 4 | Volver a correr Londres | Pendiente (una corrida) |
+| 5 | ~~Revisar ciudades británicas~~ **Reemplazado por guardia sistémica** (ver 10.4) | **Implementado** |
+| 6 | Sumar fuentes sin API para CA y GB | Pendiente |
+| 7 | Corregir el idioma de Google Places para CA | Pendiente |
+| 8 | Sumar cadenas canadienses al filtro | Pendiente |
+| 9 | Paralelizar el guardado | Pendiente |
+| 10 | Reprocesar los leads con categoría mal anotada | Pendiente |
+
+---
+
+## 10. Revisión posterior: fallas que esta auditoría no vio o subestimó
+
+Una revisión externa señaló seis fallas del documento original. Todas se
+verificaron reales, y las que eran de código quedaron implementadas.
+
+### 10.1. Asimetría legal del email — la recomendación #3 era peligrosa ✅ implementado
+
+Tal como estaba redactada ("quitar el filtro `country='US'`"), la
+recomendación metía al sistema en CASL (multas de hasta CAD 10M por
+infracción para organizaciones) y en PECR sin ninguna base.
+
+**Lo implementado** (`src/lib/outreach/emailCompliance.ts`):
+
+| País | Régimen | Regla codificada |
+|---|---|---|
+| US | CAN-SPAM (opt-out) | Elegible; baja funcional y remitente identificado son obligación de la plataforma de envío |
+| CA | CASL (consentimiento) | Solo emails con `email_source_url` — publicación visible, CASL s.10(9)(b). **Emails de Hunter quedan excluidos**: una dirección derivada de terceros no cumple esa vía |
+| GB | PECR + UK GDPR | **Bloqueado por defecto**: los sole traders cuentan como personas y no podemos distinguirlos. `EMAIL_COMPLIANCE_ALLOW_GB=true` lo habilita cuando el operador defina su criterio |
+
+La regla se aplica en el export de campaña, en el panel (nuevo bloqueador
+"Sin base legal de email (CASL/PECR)") y el enriquecimiento se extendió a
+CA/GB (`--country=CA|GB`) porque recolectar un email publicado es lícito — la
+barrera está en el envío, y lo que este flujo produce (`email_source_url`) es
+exactamente la evidencia que la vía CASL exige.
+
+### 10.2. Protección de datos del almacenamiento ✅ implementado en parte
+
+- **Florida recalificada de "menor" a crítica y retirada**: era un padrón de
+  personas físicas licenciadas con domicilio particular — el pasivo de datos
+  personales más claro de toda la base. Verificado que nunca se importó
+  (0 filas) y eliminada de las fuentes.
+- `docs/data-retention.md` ahora documenta el marco por jurisdicción, la
+  exclusión de padrones de personas, y la obligación ODbL (atribución, y
+  share-alike si alguna vez se distribuye una base derivada).
+- **Pendiente de negocio:** procedimiento formal de acceso/supresión
+  (PIPEDA / UK GDPR) antes de campañas en CA/GB.
+
+### 10.3. La clave de dedupe colisionaba donde los datos son más pobres ✅ implementado
+
+`slug(nombre)|postal|últimos7(teléfono)` sin postal ni teléfono degeneraba a
+solo-nombre: dos "The Red Lion" reales en ciudades distintas producían la
+misma clave y uno se descartaba en silencio — y GB tiene 44,5% sin postal y
+87,6% sin teléfono. Ahora, solo en ese caso, el segmento medio pasa a ser la
+ciudad (`c:<slug>`); las claves con postal o teléfono no cambian, así que no
+se invalida nada de lo existente.
+
+**Y el problema inverso:** la ventana de 30 días tiraba recapturas que traían
+más datos. Ahora una recaptura que aporta teléfono, web o email que el
+registro guardado no tiene **se conserva y se fusiona** (el upsert ya hacía
+COALESCE; solo se descartaba antes de llegar).
+
+### 10.4. Guardia contra el próximo Londres ✅ implementado
+
+El cero silencioso es una clase de bug, no un caso aislado. Dos guardias:
+
+1. **Sonda de área**: cuando una búsqueda por ciudad devuelve cero, se
+   verifica con una consulta mínima si el límite administrativo existe. Si no
+   existe, la tarea **falla con error explícito** en vez de completarse con
+   cero. Verificado en vivo: Toronto → área encontrada; ciudad inventada →
+   error.
+2. **Alerta de mercado en cero**: el panel avisa cuando un mercado que antes
+   producía leads devolvió cero en todas sus tareas de 24 h.
+
+### 10.5. El cuello británico es el throughput de enriquecimiento ✅ implementado
+
+El diagnóstico "GB aporta volumen, no llamables" era incompleto: ese volumen
+es convertible, pero la auditoría de captura (20 por tarea) corría dos órdenes
+de magnitud detrás — Birmingham: 1.627 leads, 1,2% auditado.
+
+**Lo implementado:** `npm run leads:backfill-phones` audita sitios de leads
+con web y sin teléfono, adopta el teléfono publicado y resuelve zona horaria.
+**Medido en vivo sobre GB: 6 teléfonos recuperados de 25 sitios (24%).**
+Proyectado sobre los 480 leads británicos con web: ~115 llamables nuevos.
+
+### 10.6. La dependencia de Overpass es más profunda que "caídas" — pendiente
+
+Rotar 3 instancias públicas cubre caídas, pero las tres sirven el mismo
+dataset (no cubre huecos de datos) y correr lotes comerciales de 80 tareas
+sobre infraestructura gratuita ajena puede terminar en bloqueo por fair-use.
+El fix es auto-hostear con extractos por país (US+CA+GB) —
+`docs/overpass-self-hosting.md` tiene la guía, actualizada con la variante
+económica (Oracle ARM) y sus dos trampas verificadas.
+
+### 10.7. Pregunta estratégica abierta: ¿franquiciado = cadena?
+
+El filtro de cadenas descarta franquiciados. Un franquiciado mono-local de
+marca chica es dueño de PyME y compra marketing local; para una agencia puede
+ser exactamente el prospecto correcto. **Decisión de negocio pendiente:** si
+"cadena" debe excluir franquicia de una sola sede. El costo de cambiarlo es
+bajo (la señal `brand` de OSM distingue marca de sucursal única con el
+conteo de sucursales del name-suggestion-index, pero exige definir el umbral).
