@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { industryMatchesText } from "@/lib/industry/map";
 import { logUsage } from "@/lib/usage/log";
 import { fetchPublicPage, politeDelay } from "./scrapeFetch";
-import type { NormalizedLead } from "./types";
+import type { NormalizedLead, SupportedCountry } from "./types";
 
 /**
  * Config for one HTML directory listing (a Chamber of Commerce member list,
@@ -35,7 +35,7 @@ export interface DirectorySource {
   /** Only fires for tasks matching this city/state; omit for an unscoped source. */
   city?: string;
   state?: string;
-  country?: "US" | "GB";
+  country?: SupportedCountry;
 }
 
 export interface DirectoryEntry {
@@ -121,7 +121,7 @@ export async function scrapeDirectorySource(source: DirectorySource, providerNam
 export async function discoverFromDirectorySources(
   sources: DirectorySource[],
   providerName: string,
-  params: { industry: string; city?: string; state?: string; country?: "US" | "GB" },
+  params: { industry: string; city?: string; state?: string; country?: SupportedCountry },
 ): Promise<NormalizedLead[]> {
   const matching = sources.filter((s) => {
     const cityOk = !s.city || !params.city || s.city.toLowerCase() === params.city.toLowerCase();

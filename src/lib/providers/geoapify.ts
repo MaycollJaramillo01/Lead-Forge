@@ -5,6 +5,7 @@ import type {
   DiscoveryParams,
   DiscoveryProvider,
   NormalizedLead,
+  SupportedCountry,
 } from "./types";
 
 const BASE = "https://api.geoapify.com";
@@ -29,7 +30,7 @@ function key(): string {
 /** ZIP → bounding box [minLat, minLon, maxLat, maxLon] via Geoapify geocoder. */
 export async function geocodeZip(
   zip: string,
-  country: "US" | "GB" = "US",
+  country: SupportedCountry = "US",
 ): Promise<[number, number, number, number] | null> {
   const url = `${BASE}/v1/geocode/search`;
   // No budget guard here: zip-only searches have no fallback geocoder, so
@@ -71,7 +72,7 @@ export async function geocodeZip(
 export async function geocodeCity(
   city: string,
   state: string | undefined,
-  country: "US" | "GB" = "US",
+  country: SupportedCountry = "US",
 ): Promise<[number, number, number, number] | null> {
   const url = `${BASE}/v1/geocode/search`;
   try {
@@ -112,7 +113,7 @@ interface GeoapifyFeature {
 export function parseGeoapify(
   features: GeoapifyFeature[],
   industrySlug: string,
-  country: "US" | "GB" = "US",
+  country: SupportedCountry = "US",
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
   const now = new Date().toISOString();

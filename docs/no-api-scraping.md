@@ -223,10 +223,45 @@ buscador — un solo request trae decenas de miles de filas.
 - **Arizona ROC**: no se encontró descarga oficial en bulk, solo el buscador
   web.
 
+### Canadá: Toronto (la mejor fuente masiva verificada)
+
+Toronto publica su padrón de licencias comerciales en su portal CKAN
+([open.toronto.ca](https://open.toronto.ca/dataset/municipal-licensing-and-standards-business-licences-and-permits/)),
+y a diferencia de los extractos de Florida **incluye teléfono**. Medido sobre
+el archivo real (2026-08-02):
+
+| | |
+|---|---|
+| Filas totales | 159.459 |
+| Vigentes (sin fecha de cancelación) | 37.522 |
+| Mapeadas a rubros, únicas | 24.356 |
+| **Listas para llamar** (E.164 + zona horaria) | **10.950** |
+
+Dos detalles que hacen falta y que salieron probando contra el archivo real:
+
+- `skipWhenFilled: 17` apunta a "Cancel Date". Sin ese filtro entrarían las
+  121.937 licencias canceladas.
+- `cityState: 9` separa `"TORONTO, ON"` en ciudad y provincia. Sin separarlo
+  la provincia queda vacía, no se resuelve la zona horaria, y **ningún lead
+  canadiense podría exportarse a llamadas** (ese export exige zona horaria).
+
+Un mismo negocio puede matchear varios rubros ("Alpine Roofing" con licencia
+de `PUBLIC GARAGE` cae en roofing y en auto_repair); el script se queda con el
+primero para no importarlo dos veces.
+
+### Otras ciudades canadienses: verificadas pero sin contacto
+
+Vancouver ([opendata.vancouver.ca](https://opendata.vancouver.ca/explore/dataset/business-licences/),
+separador `;`) y Montreal (54.207 establecimientos alimentarios) publican datos
+abiertos que descargan bien, pero **ninguno trae teléfono ni sitio web**: sus
+leads caerían en el balde de "sin contacto". Para esas ciudades conviene
+Overpass, que sí trae teléfono en parte de los negocios. Por eso no están
+cargadas como fuentes masivas.
+
 Correrlo:
 
 ```bash
-npm run scrape:bulk-import -- --source=fl-dbpr-cosmetology
+npm run scrape:bulk-import -- --source=toronto-business-licences
 ```
 
 Cada fuente configurada en `BULK_SOURCES` (dentro del script) crea su propia

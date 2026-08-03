@@ -5,6 +5,7 @@ import type {
   DiscoveryParams,
   DiscoveryProvider,
   NormalizedLead,
+  SupportedCountry,
 } from "./types";
 
 const DEFAULT_ENDPOINTS = [
@@ -71,9 +72,11 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
     // Brownsville/PA vs TX). Constrain every result element to the country area
     // as well, which is a reliable node-in-area filter, so homonyms drop out.
     const countryArea = `area["ISO3166-1"="${country}"]["admin_level"="2"]->.country;\n`;
+    // US y CA etiquetan estado/provincia con ISO3166-2 en admin_level 4; GB no
+    // sigue ese esquema y se resuelve por nombre.
     const stateFilter = stateCode
-      ? country === "US"
-        ? `area["ISO3166-2"="US-${stateCode.toUpperCase()}"]["admin_level"="4"]->.st;\n`
+      ? country === "US" || country === "CA"
+        ? `area["ISO3166-2"="${country}-${stateCode.toUpperCase()}"]["admin_level"="4"]->.st;\n`
         : `area["name"="${stateCode}"]["boundary"="administrative"]->.st;\n`
       : "";
     const cityArea = stateCode
@@ -122,7 +125,7 @@ export function buildOverpassQL(
 export function parseOverpassResponse(
   json: OverpassResponse,
   industrySlug: string,
-  country: "US" | "GB" = "US",
+  country: SupportedCountry = "US",
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
   const broad = industry?.broadOsm ?? [];

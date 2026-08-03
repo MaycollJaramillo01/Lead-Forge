@@ -4,7 +4,7 @@ import {
   requestHash,
   withinMonthlyBudget,
 } from "@/lib/usage/log";
-import type { DiscoveryParams, DiscoveryProvider, NormalizedLead } from "./types";
+import type { DiscoveryParams, DiscoveryProvider, NormalizedLead, SupportedCountry } from "./types";
 
 const ENDPOINT = "https://places.googleapis.com/v1/places:searchText";
 const FIELD_MASK = [
@@ -105,7 +105,7 @@ export function parseGooglePlace(
   place: GooglePlace,
   industry: string,
   matchedQuery: string,
-  country: "US" | "GB" = "US",
+  country: SupportedCountry = "US",
 ): NormalizedLead | null {
   const id = place.id?.trim();
   const name = place.displayName?.text?.trim();

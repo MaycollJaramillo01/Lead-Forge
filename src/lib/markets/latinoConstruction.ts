@@ -51,8 +51,9 @@ const SPANISH_TRADE_SIGNALS = [
   "jardineria", "jardinero", "pisos",
   // Cleaning / auto
   "limpieza", "limpiadores", "taller mecanico", "mecanica", "mecanico", "llantera", "llantas",
-  // Food & retail storefronts
-  "panaderia", "carniceria", "mercado latino", "abarrotes", "muebleria", "joyeria", "boutique",
+  // Food & retail storefronts. Sin "boutique": es palabra francesa/inglesa de
+  // uso corriente (y en Canadá, más todavía), no evidencia de español.
+  "panaderia", "carniceria", "mercado latino", "abarrotes", "muebleria", "joyeria",
   // Personal care
   "salon de belleza", "peluqueria", "estetica", "barberia",
   // Community services
@@ -74,15 +75,24 @@ export function findLatinoAudienceSignal(
     rawTags["name:es"],
     rawTags.description,
     rawTags["description:es"],
-    rawTags.language,
   ].filter(Boolean).join(" "));
 
   const explicit = EXPLICIT_AUDIENCE_SIGNALS.find((signal) => publicText.includes(signal));
   if (explicit) return `señal pública: ${explicit}`;
-  if (rawTags["name:es"] || rawTags["description:es"] || /\b(?:es|spa|spanish)\b/.test(publicText)) {
+  // El código de idioma se busca SOLO en la etiqueta `language`, nunca en el
+  // nombre del negocio: "spa" es el código ISO 639-2 del español, pero
+  // tambien una palabra inglesa comun. Aplicarlo al nombre marcaba como
+  // hispanohablante a cada "Health Spa" (medido sobre datos reales de
+  // Toronto: 230 de 317 detecciones eran spas sin relación con el idioma).
+  const languageTag = normalizeText(String(rawTags.language ?? ""));
+  if (rawTags["name:es"] || rawTags["description:es"] || /\b(?:es|spa|spanish|espanol)\b/.test(languageTag)) {
     return "contenido público en español";
   }
-  const trade = SPANISH_TRADE_SIGNALS.find((signal) => publicText.includes(signal));
+  // Palabra completa (con plural opcional), no subcadena: "barberia" dentro de
+  // "Barberian's Steak House" no es evidencia de nada.
+  const trade = SPANISH_TRADE_SIGNALS.find((signal) =>
+    new RegExp(`\\b${signal}s?\\b`).test(publicText),
+  );
   return trade ? `nombre comercial en español: ${trade}` : null;
 }
 

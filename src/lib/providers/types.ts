@@ -1,3 +1,6 @@
+/** Países soportados de punta a punta: descubrimiento, normalización y outreach. */
+export type SupportedCountry = "US" | "GB" | "CA";
+
 export interface NormalizedLead {
   source: string;
   source_id: string;
@@ -8,7 +11,7 @@ export interface NormalizedLead {
   city: string;
   state: string;
   zip: string;
-  country: "US" | "GB";
+  country: SupportedCountry;
   phone: string;
   website: string;
   email: string;
@@ -26,7 +29,7 @@ export interface DiscoveryParams {
   center?: { lat: number; lon: number };
   radiusKm?: number;
   industry: string;
-  country?: "US" | "GB";
+  country?: SupportedCountry;
 }
 
 export interface DiscoveryProvider {

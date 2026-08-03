@@ -1,6 +1,6 @@
 import { industryMatchesText } from "@/lib/industry/map";
 import { requestHash } from "@/lib/usage/log";
-import type { NormalizedLead } from "./types";
+import type { NormalizedLead, SupportedCountry } from "./types";
 
 /**
  * Column-mapped bulk license/registry file -> NormalizedLead[]. For state and
@@ -20,9 +20,17 @@ import type { NormalizedLead } from "./types";
 export interface BulkCsvSource {
   id: string;
   url: string;
-  country: "US" | "GB";
+  country: SupportedCountry;
   /** Most .gov extracts are positional-only; set true if row 0 is a header. */
   hasHeader?: boolean;
+  /** Field separator. Vancouver's portal exports with ";" instead of ",". */
+  delimiter?: string;
+  /**
+   * Índice de columna que marca una baja (fecha de cancelación, estado
+   * "Fermé", etc.): si trae valor, la fila se descarta. Sin esto, Toronto
+   * importaría 121.937 licencias canceladas junto a las 37.522 vigentes.
+   */
+  skipWhenFilled?: number;
   columns: {
     name: number;
     licenseNumber?: number;
@@ -31,6 +39,13 @@ export interface BulkCsvSource {
     address?: number;
     /** A single "City, ST  ZIP" column, common in .gov exports. */
     cityStateZip?: number;
+    /**
+     * Una sola columna "Ciudad, Provincia" sin código postal (Toronto usa
+     * "TORONTO, ON"). Sin separarla, `state` queda vacío y la zona horaria
+     * no se resuelve — y sin zona horaria el lead nunca entra al export de
+     * llamadas.
+     */
+    cityState?: number;
     city?: number;
     state?: number;
     zip?: number;
@@ -38,8 +53,8 @@ export interface BulkCsvSource {
   };
 }
 
-/** Pure: one CSV line -> fields, handling quoted commas and "" escapes. Does not span multi-line quoted fields. Unit-tested. */
-export function parseCsvLine(line: string): string[] {
+/** Pure: one CSV line -> fields, handling quoted separators and "" escapes. Does not span multi-line quoted fields. Unit-tested. */
+export function parseCsvLine(line: string, delimiter = ","): string[] {
   const fields: string[] = [];
   let field = "";
   let inQuotes = false;
@@ -58,7 +73,7 @@ export function parseCsvLine(line: string): string[] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       fields.push(field);
       field = "";
     } else {
@@ -69,6 +84,13 @@ export function parseCsvLine(line: string): string[] {
   return fields;
 }
 
+/** Pure: "Ciudad, PROV" -> partes. Unit-tested. */
+export function splitCityState(raw: string): { city: string; state: string } {
+  const match = raw.match(/^\s*(.+?),\s*([A-Za-z]{2})\s*$/);
+  if (!match) return { city: raw.trim(), state: "" };
+  return { city: match[1].trim(), state: match[2].toUpperCase() };
+}
+
 /** Pure: "City, ST  ZIP" (tolerant of the double-space .gov formatting) -> parts. Unit-tested. */
 export function splitCityStateZip(raw: string): { city: string; state: string; zip: string } {
   const match = raw.match(/^\s*(.+?),\s*([A-Za-z]{2})\s+(\d{5})(?:-\d{4})?\s*$/);
@@ -77,10 +99,10 @@ export function splitCityStateZip(raw: string): { city: string; state: string; z
 }
 
 /** Pure: raw CSV body -> rows of fields, skipping blank lines and an optional header. Unit-tested. */
-export function parseCsvRows(body: string, hasHeader = false): string[][] {
+export function parseCsvRows(body: string, hasHeader = false, delimiter = ","): string[][] {
   const lines = body.split(/\r?\n/).filter((line) => line.trim().length > 0);
   const dataLines = hasHeader ? lines.slice(1) : lines;
-  return dataLines.map(parseCsvLine);
+  return dataLines.map((line) => parseCsvLine(line, delimiter));
 }
 
 /** Pure: column-mapped rows -> NormalizedLeads matching the requested industry. Unit-tested. */
@@ -94,6 +116,7 @@ export function mapCsvRowsToLeads(
   const col = source.columns;
 
   for (const row of rows) {
+    if (source.skipWhenFilled != null && (row[source.skipWhenFilled] ?? "").trim()) continue;
     const name = row[col.name]?.trim() ?? "";
     if (!name) continue;
     const category = col.category != null ? (row[col.category]?.trim() ?? "") : "";
@@ -107,6 +130,11 @@ export function mapCsvRowsToLeads(
       city ||= split.city;
       state ||= split.state;
       zip ||= split.zip;
+    }
+    if (col.cityState != null) {
+      const split = splitCityState(row[col.cityState] ?? "");
+      city ||= split.city;
+      state ||= split.state;
     }
 
     const licenseNumber = col.licenseNumber != null ? row[col.licenseNumber]?.trim() : undefined;
