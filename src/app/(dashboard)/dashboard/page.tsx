@@ -9,7 +9,15 @@ const DAILY_LEAD_GOAL = Math.max(1, Number(process.env.DAILY_LEAD_GOAL ?? "2000"
 
 export default async function DashboardPage() {
   const db = neon(process.env.DATABASE_URL!);
-  const [[stats], nicheRows, dayRows, taskRows, readiness] = await Promise.all([
+  const [
+    [stats],
+    [delta],
+    nicheRows,
+    dayRows,
+    taskRows,
+    countryRows,
+    readiness,
+  ] = await Promise.all([
     db`SELECT
       (SELECT COUNT(*)::int FROM leads) AS total_leads,
       (SELECT COUNT(*)::int FROM leads WHERE created_at > NOW() - INTERVAL '24 hours') AS today_leads,
@@ -35,6 +43,9 @@ export default async function DashboardPage() {
             WHERE r.location = t.location AND r.status = 'completed'
               AND r.finished_at > NOW() - INTERVAL '24 hours'
               AND COALESCE(r.leads_count, 0) > 0)) AS zero_markets`,
+    db`SELECT
+      (SELECT COUNT(*)::int FROM leads WHERE created_at > NOW() - INTERVAL '48 hours' AND created_at <= NOW() - INTERVAL '24 hours') AS yesterday_leads,
+      (SELECT COUNT(*)::int FROM leads WHERE created_at <= NOW() - INTERVAL '48 hours') AS total_before`,
     db`SELECT COALESCE(t.keyword, l.source) AS niche, COUNT(l.id)::int AS count
       FROM leads l LEFT JOIN scrape_tasks t ON t.id = l.task_id
       GROUP BY COALESCE(t.keyword, l.source) ORDER BY count DESC LIMIT 6`,
@@ -43,6 +54,13 @@ export default async function DashboardPage() {
       GROUP BY DATE(created_at), label ORDER BY DATE(created_at)`,
     db`SELECT id::text AS id, keyword, location, status, leads_count, created_at
       FROM scrape_tasks ORDER BY created_at DESC LIMIT 6`,
+    db`SELECT COALESCE(country, 'UNK')::text AS country,
+      COUNT(*)::int AS total,
+      COUNT(phone_e164)::int AS with_phone,
+      COUNT(email)::int AS with_email,
+      ROUND(AVG(opportunity_score))::int AS avg_score
+      FROM leads GROUP BY COALESCE(country, 'UNK')
+      ORDER BY total DESC`,
     getOutreachReadiness(),
   ]);
 
@@ -59,6 +77,14 @@ export default async function DashboardPage() {
         stuck: Number(stats?.stuck_tasks ?? 0),
         zeroMarkets: Number(stats?.zero_markets ?? 0),
       }}
+      yesterday={Number(delta?.yesterday_leads ?? 0)}
+      countries={countryRows.map((row) => ({
+        country: String(row.country ?? ""),
+        total: Number(row.total ?? 0),
+        withPhone: Number(row.with_phone ?? 0),
+        withEmail: Number(row.with_email ?? 0),
+        avgScore: Number(row.avg_score ?? 0),
+      }))}
       niches={nicheRows.map((row) => ({ niche: String(row.niche ?? ""), count: Number(row.count ?? 0) }))}
       days={dayRows.map((row) => ({
         label: String(row.label ?? ""),
