@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, ArrowUpRight, Clock3, Mail, Phone } from "lucide-react";
 import type { OutreachReadiness } from "@/lib/outreach/readiness";
-import { CountryIndexMap, type CountryStat } from "./country-map";
+import { type CountryStat } from "./country-map";
+import { CityMap, type City } from "./city-map";
 
 const number = new Intl.NumberFormat("es-MX");
 const pct = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 0 });
@@ -11,6 +12,7 @@ export interface DashboardData {
   goal: number;
   yesterday: number;
   countries: CountryStat[];
+  cities: City[];
   niches: Array<{ niche: string; count: number }>;
   days: Array<{ label: string; day: string; count: number }>;
   tasks: Array<{ id: string; keyword: string; location: string | null; status: string; leads: number | null; createdAt: string | null }>;
@@ -147,7 +149,7 @@ function WaveChart({ days, goal }: { days: DashboardData["days"]; goal: number }
 
 /* ------------------------------ Page body ------------------------------- */
 
-export function DashboardView({ totals, goal, yesterday, countries, niches, days, tasks, readiness }: DashboardData) {
+export function DashboardView({ totals, goal, yesterday, cities, niches, days, tasks, readiness }: DashboardData) {
   const goalPercent = Math.min(100, Math.round((totals.today / goal) * 100));
   const maxNiche = Math.max(1, ...niches.map((n) => n.count));
   const nicheTotal = niches.reduce((sum, n) => sum + n.count, 0);
@@ -266,20 +268,17 @@ export function DashboardView({ totals, goal, yesterday, countries, niches, days
         </div>
       </section>
 
-      {/* Mapa mundial + índice */}
+      {/* Mapa mundial por ciudades */}
       <section className="animate-reveal-up overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-white/[0.06] via-transparent to-white/[0.02] p-[2px] shadow-[0_2px_16px_rgba(0,0,0,0.2)]" style={{ animationDelay: "300ms" }}>
         <div className="overflow-hidden rounded-[calc(1.75rem-0.375rem)] bg-[#0e1914] shadow-[inset_0_1px_2px_rgba(255,255,255,0.04)]">
           <div className="flex items-center justify-between gap-4 px-6 pt-6 sm:px-7">
             <div>
-              <h2 className="font-display text-xl font-semibold tracking-[-0.025em] text-white">Cobertura mundial</h2>
-              <p className="mt-1 text-[11px] text-white/[0.35]">Índice compuesto por volumen, contactabilidad y email de cada mercado.</p>
+              <h2 className="font-display text-xl font-semibold tracking-[-0.025em] text-white">Cobertura por ciudad</h2>
+              <p className="mt-1 text-[11px] text-white/[0.35]">{cities.length} ciudades con leads geolocalizados. Clústeres = volumen; click para expandir.</p>
             </div>
-            <span className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] text-white/[0.45] sm:inline-flex">
-              {days.length} días · en vivo
-            </span>
           </div>
-          <div className="mt-4">
-            <CountryIndexMap countries={countries} />
+          <div className="mt-4 px-4 pb-4 sm:px-6">
+            <CityMap cities={cities} />
           </div>
         </div>
       </section>

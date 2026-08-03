@@ -16,6 +16,7 @@ export default async function DashboardPage() {
     dayRows,
     taskRows,
     countryRows,
+    cityRows,
     readiness,
   ] = await Promise.all([
     db`SELECT
@@ -54,13 +55,27 @@ export default async function DashboardPage() {
       GROUP BY DATE(created_at), label ORDER BY DATE(created_at)`,
     db`SELECT id::text AS id, keyword, location, status, leads_count, created_at
       FROM scrape_tasks ORDER BY created_at DESC LIMIT 6`,
-    db`SELECT COALESCE(country, 'UNK')::text AS country,
+db`SELECT COALESCE(country, 'UNK')::text AS country,
       COUNT(*)::int AS total,
       COUNT(phone_e164)::int AS with_phone,
       COUNT(email)::int AS with_email,
       ROUND(AVG(opportunity_score))::int AS avg_score
       FROM leads GROUP BY COALESCE(country, 'UNK')
       ORDER BY total DESC`,
+    db`SELECT
+      city,
+      country,
+      ROUND(AVG(latitude)::numeric, 4) AS lat,
+      ROUND(AVG(longitude)::numeric, 4) AS lon,
+      COUNT(*)::int AS total,
+      COUNT(phone_e164)::int AS with_phone,
+      COUNT(email)::int AS with_email
+      FROM leads
+      WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND city IS NOT NULL
+      GROUP BY city, country
+      HAVING COUNT(*) > 5
+      ORDER BY total DESC
+      LIMIT 200`,
     getOutreachReadiness(),
   ]);
 
@@ -84,6 +99,15 @@ export default async function DashboardPage() {
         withPhone: Number(row.with_phone ?? 0),
         withEmail: Number(row.with_email ?? 0),
         avgScore: Number(row.avg_score ?? 0),
+      }))}
+      cities={cityRows.map((row) => ({
+        city: String(row.city ?? ""),
+        country: String(row.country ?? ""),
+        lat: Number(row.lat ?? 0),
+        lon: Number(row.lon ?? 0),
+        total: Number(row.total ?? 0),
+        withPhone: Number(row.with_phone ?? 0),
+        withEmail: Number(row.with_email ?? 0),
       }))}
       niches={nicheRows.map((row) => ({ niche: String(row.niche ?? ""), count: Number(row.count ?? 0) }))}
       days={dayRows.map((row) => ({
