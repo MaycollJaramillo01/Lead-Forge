@@ -103,20 +103,28 @@ async function claim(
   expandedLatinoStates: boolean,
   retryNoEmailDeep: boolean,
   retryDeepThorough: boolean,
+  countryOverride: string | null,
 ): Promise<Candidate[]> {
   const sql = getSql();
   const marketKeys = LATINO_CONSTRUCTION_MARKETS.map(({ city, state }) => `${city}|${state}`);
+  // --country=CA|GB: enriquecer fuera de EE. UU. Recolectar un email que el
+  // negocio publicó en su propio sitio es lícito en los tres regímenes; la
+  // barrera legal (CASL/PECR) se aplica al EXPORTAR a campaña, no acá — y el
+  // export exige email_source_url, que es justo lo que este script produce.
+  const useOverride = countryOverride != null;
   const rows = await withRetry(() => sql`
     WITH candidates AS (
       SELECT id
       FROM leads
       WHERE is_active IS DISTINCT FROM FALSE
         AND LOWER(COALESCE(source, '')) <> 'yelp'
-        AND COALESCE(country, 'US') = 'US'
+        AND COALESCE(country, 'US') = ${countryOverride ?? "US"}
         AND (
-          (${expandedLatinoStates} AND region = ANY(${EXPANDED_LATINO_STATES}::text[]))
+          ${useOverride}
+          OR (${expandedLatinoStates} AND region = ANY(${EXPANDED_LATINO_STATES}::text[]))
           OR (
             NOT ${expandedLatinoStates}
+            AND NOT ${useOverride}
             AND CONCAT_WS('|', city, region) = ANY(${marketKeys}::text[])
           )
         )
@@ -298,6 +306,9 @@ async function main() {
   const concurrency = numberArg("concurrency", 4, 10);
   const repeat = numberArg("repeat", 1, 20);
   const expandedLatinoStates = process.argv.includes("--expanded-latino-states");
+  const countryArg = process.argv.find((value) => value.startsWith("--country="))?.slice("--country=".length).toUpperCase() ?? null;
+  const countryOverride = countryArg && ["CA", "GB"].includes(countryArg) ? countryArg : null;
+  if (countryArg && !countryOverride) throw new Error(`--country solo admite CA o GB (recibido: ${countryArg})`);
   const retryNoEmailDeep = process.argv.includes("--retry-no-email-deep");
   const retryDeepThorough = process.argv.includes("--retry-deep-thorough");
   const total = {
@@ -315,6 +326,7 @@ async function main() {
       expandedLatinoStates,
       retryNoEmailDeep,
       retryDeepThorough,
+      countryOverride,
     );
     const summary = {
       selected: candidates.length,

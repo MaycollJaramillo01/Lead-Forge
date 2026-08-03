@@ -1,4 +1,5 @@
 import { getSql } from "@/lib/db";
+import { gbEmailEnabled } from "./emailCompliance";
 
 /**
  * Cuántos leads saldrían realmente en cada export de campaña, y qué bloquea
@@ -39,6 +40,12 @@ export async function getOutreachReadiness(): Promise<OutreachReadiness> {
         (NULLIF(TRIM(COALESCE(l.website, '')), '') IS NOT NULL) AS has_website,
         (NULLIF(TRIM(COALESCE(l.owner_email, '')), '') IS NOT NULL
           AND NULLIF(TRIM(COALESCE(l.owner_position, '')), '') IS NOT NULL) AS decision_maker,
+        -- Base legal por país; espejo de emailCompliance.emailEligibility().
+        (
+          COALESCE(l.country, 'US') = 'US'
+          OR (COALESCE(l.country, 'US') = 'CA' AND NULLIF(TRIM(l.email_source_url), '') IS NOT NULL)
+          OR (COALESCE(l.country, 'US') = 'GB' AND ${gbEmailEnabled()} AND NULLIF(TRIM(l.email_source_url), '') IS NOT NULL)
+        ) AS email_compliant,
         (l.phone_timezone IS NOT NULL) AS has_timezone,
         COALESCE(l.dnc_status = 'clear', false) AS dnc_clear,
         COALESCE(l.outreach_status = 'not_contacted', true) AS free,
@@ -73,8 +80,9 @@ export async function getOutreachReadiness(): Promise<OutreachReadiness> {
       COUNT(*) FILTER (WHERE call_contactable AND phone_suppressed)::int AS call_suppressed,
 
       COUNT(*) FILTER (
-        WHERE prefers_email AND free AND NOT email_suppressed
+        WHERE prefers_email AND free AND NOT email_suppressed AND email_compliant
       )::int AS email_ready_count,
+      COUNT(*) FILTER (WHERE email_ready AND NOT email_compliant)::int AS email_no_basis,
       COUNT(*) FILTER (WHERE NOT has_any_email AND has_website)::int AS email_enrichable,
       COUNT(*) FILTER (WHERE NOT has_any_email AND NOT has_website)::int AS email_no_path,
       COUNT(*) FILTER (WHERE has_any_email AND NOT email_ready)::int AS email_unverified,
@@ -113,6 +121,11 @@ export async function getOutreachReadiness(): Promise<OutreachReadiness> {
           label: "Con email sin verificar",
           count: n("email_unverified"),
           hint: "Solo entra a campaña el buzón verificado.",
+        },
+        {
+          label: "Sin base legal de email (CASL/PECR)",
+          count: n("email_no_basis"),
+          hint: "CA exige email publicado en el sitio oficial; GB requiere habilitación explícita.",
         },
         { label: "Ya reservados o contactados", count: n("email_reserved") },
         { label: "En lista de supresión", count: n("email_suppressed_count") },

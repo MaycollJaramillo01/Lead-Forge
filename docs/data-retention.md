@@ -47,6 +47,32 @@ Official references:
 - https://terms.yelp.com/developers/api_terms/20250909_en_us/
 - https://docs.developer.yelp.com/docs/places-faq
 
+## Cross-border data protection (US / CA / GB)
+
+The lead base now spans three jurisdictions. Engineering controls in place and
+their legal rationale:
+
+- **Email export gating per country** (`src/lib/outreach/emailCompliance.ts`).
+  US operates under the CAN-SPAM opt-out regime. Canada requires evidence of
+  conspicuous publication (`email_source_url` from the business's own site) as
+  the CASL s.10(9)(b) implied-consent path — Hunter-derived or otherwise
+  harvested addresses do not qualify and are excluded from Canadian email
+  exports. The UK is blocked by default because PECR treats sole traders as
+  individuals and the base cannot reliably distinguish them; the operator must
+  set `EMAIL_COMPLIANCE_ALLOW_GB=true` after defining a sole-trader screening
+  criterion. Sender identification, postal address and functional unsubscribe
+  remain obligations of the sending platform.
+- **No individual-person registries.** The Florida DBPR cosmetology extract was
+  removed from the bulk-import sources before any import (verified zero rows):
+  it lists licensed individuals with home addresses, not establishments. Bulk
+  sources must be establishment-level registries.
+- **Deletion/opt-out.** `contact_suppressions` never expires. A formal
+  data-subject deletion procedure (PIPEDA/UK GDPR access and erasure requests)
+  is still pending and must exist before campaigns run in CA/GB.
+- **ODbL note.** The lead base derives in part from OpenStreetMap. Attribution
+  is displayed; if a derived database is ever publicly distributed, ODbL
+  share-alike obligations must be reviewed first.
+
 ## Operational records
 
 - Failed/successful login requests are retained for 90 days.

@@ -101,6 +101,34 @@ consulta que un extracto propio, pero elimina el trabajo de operar
 infraestructura. No tengo precios actuales de ninguna opción — cotizalas
 antes de decidir, dado el volumen que se necesita (cientos de tareas/día).
 
+## Variante económica: Oracle Cloud free tier (verificada 2026-08)
+
+Oracle ofrece instancias ARM Always Free viables para esto, con dos trampas
+verificadas que hay que conocer antes:
+
+- **El free tier se recortó en silencio el 15 de junio de 2026**: de 4
+  OCPU/24 GB a **2 OCPU/12 GB** para cuentas free. Sigue alcanzando para una
+  instancia solo-regiones (se recomiendan ~8 GB para un extracto de EE. UU.),
+  pero al filo para el extracto completo; conviene cargar **por estado** o por
+  país chico. Cuentas Pay As You Go conservan 4/24 sin cobro dentro del límite.
+- **La imagen `wiktorn/overpass-api` solo tiene build amd64** — no arranca en
+  las instancias ARM de Oracle. Usar un fork multiarch con `linux/arm64`
+  (p. ej. `openzonedev/overpass-api`).
+- **Reclamación por inactividad**: Oracle apaga instancias free cuyo percentil
+  95 de CPU queda bajo 20% en 7 días. Nuestro patrón (lote diario de ~23 min,
+  resto del día ocioso) cae justo ahí. La salida documentada por Oracle es
+  convertir la cuenta a Pay As You Go (sigue sin cobrar dentro del límite
+  free y exime de la reclamación).
+
+Con soporte de Canadá activo, el extracto a cargar es triple: los estados
+activos de EE. UU. + `north-america/canada-latest.osm.pbf` (o solo
+Ontario/Quebec/BC por provincia) + `europe/great-britain-latest.osm.pbf`.
+
+Por qué esto importa más que la rotación de instancias públicas: rotar 3
+públicas cubre caídas, pero las tres sirven el mismo dataset y correr lotes
+comerciales diarios sobre fair-use ajeno puede terminar en bloqueo. La
+instancia propia elimina el riesgo entero y quita el techo de concurrencia.
+
 ## Antes de escalar la concurrencia contra la nueva instancia
 
 Repetí la prueba de carga (`npm run` el script en `scripts/stress-scrape-pipeline.ts`,

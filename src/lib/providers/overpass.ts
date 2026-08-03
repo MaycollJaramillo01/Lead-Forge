@@ -55,6 +55,14 @@ interface AreaSpec {
  *   2. bbox               -> (minLat,minLon,maxLat,maxLon)
  *   3. city (+ state)     -> Overpass `area` set (zero external geocoding)
  */
+/**
+ * Nombre corriente de ciudad -> nombre real del límite administrativo en OSM,
+ * por país. Solo entradas verificadas contra Overpass.
+ */
+const OSM_CITY_ALIASES: Record<string, string> = {
+  "GB:london": "Greater London",
+};
+
 function resolveArea(p: DiscoveryParams): AreaSpec {
   if (p.center && p.radiusKm) {
     const meters = Math.round(p.radiusKm * 1000);
@@ -66,8 +74,18 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
   }
   if (p.city) {
     // Disambiguate by state via admin boundaries when provided.
-    const stateCode = p.state?.trim();
     const country = p.country ?? "US";
+    // Algunas ciudades no existen en OSM con su nombre corriente: el límite
+    // administrativo de Londres se llama "Greater London" y no hay ninguna
+    // relación "London", así que la consulta anterior devolvía área vacía y
+    // 0 leads en el mercado más grande del Reino Unido (verificado contra
+    // Overpass: 0 relaciones "London" vs 6.040 restaurantes en el área
+    // "Greater London").
+    const city = OSM_CITY_ALIASES[`${country}:${p.city.trim().toLowerCase()}`] ?? p.city;
+    // Si la ciudad resuelta ES la región, anidarla dentro de sí misma da
+    // vacío; en ese caso se busca directamente sobre el área.
+    const rawState = p.state?.trim();
+    const stateCode = rawState && rawState.toLowerCase() === city.toLowerCase() ? undefined : rawState;
     // A same-named city exists in other countries (Santa Ana/El Salvador,
     // Brownsville/PA vs TX). Constrain every result element to the country area
     // as well, which is a reliable node-in-area filter, so homonyms drop out.
@@ -80,8 +98,8 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
         : `area["name"="${stateCode}"]["boundary"="administrative"]->.st;\n`
       : "";
     const cityArea = stateCode
-      ? `area["name"="${p.city}"]["boundary"="administrative"](area.st)->.searchArea;`
-      : `area["name"="${p.city}"]["boundary"="administrative"]->.searchArea;`;
+      ? `area["name"="${city}"]["boundary"="administrative"](area.st)->.searchArea;`
+      : `area["name"="${city}"]["boundary"="administrative"]->.searchArea;`;
     return {
       clause: "(area.searchArea)(area.country)",
       preamble: `${countryArea}${stateFilter}${cityArea}\n`,
@@ -208,6 +226,28 @@ async function postWithFallback(ql: string): Promise<OverpassResponse> {
   throw new Error(`Overpass no está disponible (HTTP ${lastStatus || "sin respuesta"})${detail}`);
 }
 
+/**
+ * Consulta mínima que verifica si el límite administrativo de la ciudad
+ * existe. Se usa solo cuando una búsqueda por ciudad devuelve cero: cero con
+ * área válida es un resultado legítimo (dedupe, zona sin negocios); cero con
+ * área inexistente es un error de configuración que debe sonar fuerte. Sin
+ * esta distinción, Londres capturó cero en silencio durante meses porque su
+ * límite en OSM se llama "Greater London".
+ */
+export function buildAreaProbeQL(p: DiscoveryParams): string | null {
+  if (!p.city || p.bbox || (p.center && p.radiusKm)) return null;
+  const { preamble } = resolveArea(p);
+  return `[out:json][timeout:25];\n${preamble}.searchArea out count;`;
+}
+
+/** Cuenta de áreas del probe; el shape de out count es un elemento type:"count". */
+export function probeFoundArea(json: OverpassResponse): boolean {
+  const count = (json.elements ?? []).find(
+    (el) => (el as { type?: string }).type === "count",
+  ) as { tags?: { areas?: string; total?: string } } | undefined;
+  return Number(count?.tags?.areas ?? count?.tags?.total ?? 0) > 0;
+}
+
 export const overpassProvider: DiscoveryProvider = {
   name: "openstreetmap",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
@@ -219,6 +259,21 @@ export const overpassProvider: DiscoveryProvider = {
       httpStatus: 200,
       requestHash: requestHash({ ql }),
     });
-    return parseOverpassResponse(json, p.industry, p.country ?? "US");
+    const leads = parseOverpassResponse(json, p.industry, p.country ?? "US");
+
+    if (!leads.length) {
+      const probe = buildAreaProbeQL(p);
+      if (probe) {
+        const probeJson = await postWithFallback(probe);
+        if (!probeFoundArea(probeJson)) {
+          throw new Error(
+            `Overpass no encontró el límite administrativo "${p.city}"` +
+            `${p.state ? ` (${p.state})` : ""} en ${p.country ?? "US"}. ` +
+            "Verificá el nombre real del área en OSM o agregalo a OSM_CITY_ALIASES.",
+          );
+        }
+      }
+    }
+    return leads;
   },
 };

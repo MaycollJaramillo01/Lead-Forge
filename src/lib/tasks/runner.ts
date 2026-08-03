@@ -83,7 +83,7 @@ export function prepareLead(
     normalizedPhone,
     normalizedWebsite,
     normalizedZip,
-    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone, raw.country),
+    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone, raw.country, raw.city),
     audit,
     score,
     latinoSignal,
@@ -104,9 +104,15 @@ export function filterLeadsForPersistence(
 const DEDUP_WINDOW_DAYS = Math.max(0, Number(process.env.SCRAPE_DEDUP_DAYS ?? "30"));
 
 /**
- * Drops leads whose dedupe_key was already captured within the dedup window so a
- * monthly (or more frequent) re-scrape never re-imports the same businesses.
+ * Drops leads whose dedupe_key was already captured within the dedup window so
+ * a monthly (or more frequent) re-scrape never re-imports the same businesses.
  * Set SCRAPE_DEDUP_DAYS=0 to disable.
+ *
+ * Excepción deliberada: una recaptura que trae un dato de contacto que el
+ * registro guardado NO tiene (teléfono, web o email) se conserva en vez de
+ * descartarse — persistLead hace upsert con COALESCE, así que ese dato se
+ * fusiona sobre el registro existente en lugar de crear un duplicado. Antes,
+ * la ventana tiraba la versión con más información por llegar segunda.
  */
 export async function excludeRecentlySeen(leads: PreparedLead[]): Promise<PreparedLead[]> {
   if (DEDUP_WINDOW_DAYS <= 0) return leads;
@@ -114,13 +120,24 @@ export async function excludeRecentlySeen(leads: PreparedLead[]): Promise<Prepar
   if (!keys.length) return leads;
   const sql = getSql();
   const rows = (await sql`
-    SELECT dedupe_key
+    SELECT dedupe_key,
+      (phone_e164 IS NULL) AS stored_sin_telefono,
+      (NULLIF(website, '') IS NULL) AS stored_sin_web,
+      (NULLIF(email, '') IS NULL) AS stored_sin_email
     FROM leads
     WHERE dedupe_key = ANY(${keys}::text[])
       AND last_seen_at >= NOW() - make_interval(days => ${DEDUP_WINDOW_DAYS})
   `) as Array<Record<string, unknown>>;
-  const seen = new Set(rows.map((row) => String(row.dedupe_key)));
-  return leads.filter((lead) => !seen.has(lead.dedupeKey));
+  const seen = new Map(rows.map((row) => [String(row.dedupe_key), row]));
+  return leads.filter((lead) => {
+    const stored = seen.get(lead.dedupeKey);
+    if (!stored) return true;
+    return (
+      (Boolean(stored.stored_sin_telefono) && Boolean(lead.normalizedPhone)) ||
+      (Boolean(stored.stored_sin_web) && Boolean(lead.normalizedWebsite)) ||
+      (Boolean(stored.stored_sin_email) && Boolean(lead.raw.email?.trim()))
+    );
+  });
 }
 
 /** Pure in-batch dedupe and sales-priority ordering. */

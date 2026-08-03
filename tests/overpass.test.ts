@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOverpassQL, parseOverpassResponse } from "@/lib/providers/overpass";
+import { buildAreaProbeQL, buildOverpassQL, parseOverpassResponse, probeFoundArea } from "@/lib/providers/overpass";
 
 describe("buildOverpassQL", () => {
   it("builds a city-area query (zero geocoding) for roofing in Dallas TX", () => {
@@ -20,11 +20,13 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["craft"="hvac"](around:10000,32.78,-96.8);');
   });
 
+  // El ejemplo era Londres, pero ese caso no existe en OSM y devolvía área
+  // vacía (ver el test dedicado más abajo). Se usa Leeds, que sí anida.
   it("scopes a UK city to its administrative region and country", () => {
-    const ql = buildOverpassQL("roofing", { industry: "roofing", city: "London", state: "Greater London", country: "GB" });
+    const ql = buildOverpassQL("roofing", { industry: "roofing", city: "Leeds", state: "West Yorkshire", country: "GB" });
     expect(ql).toContain('area["ISO3166-1"="GB"]["admin_level"="2"]->.country;');
-    expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.st;');
-    expect(ql).toContain('area["name"="London"]["boundary"="administrative"](area.st)->.searchArea;');
+    expect(ql).toContain('area["name"="West Yorkshire"]["boundary"="administrative"]->.st;');
+    expect(ql).toContain('area["name"="Leeds"]["boundary"="administrative"](area.st)->.searchArea;');
     expect(ql).toContain('node["craft"="roofer"](area.searchArea)(area.country);');
   });
 
@@ -43,7 +45,55 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["office"="company"](area.searchArea)(area.country);');
   });
 
+  // Verificado contra Overpass: no existe ninguna relación administrativa
+  // "London" (ni dentro de Greater London ni en su bbox), así que la consulta
+  // anidada devolvía área vacía y 0 leads en el mercado más grande del Reino
+  // Unido. El área "Greater London" tiene 6.040 restaurantes.
+  it("resuelve Londres por su límite real 'Greater London', sin anidarlo en sí mismo", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", city: "London", state: "Greater London", country: "GB",
+    });
+    expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.searchArea;');
+    expect(ql).not.toContain('area["name"="London"]');
+    expect(ql).not.toContain("->.st;");
+  });
+
+  it("no altera otras ciudades británicas que sí existen como límite", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", city: "Manchester", state: "Greater Manchester", country: "GB",
+    });
+    expect(ql).toContain('area["name"="Greater Manchester"]["boundary"="administrative"]->.st;');
+    expect(ql).toContain('area["name"="Manchester"]["boundary"="administrative"](area.st)->.searchArea;');
+  });
+
   it("throws on unknown industry", () => {
+    expect(() => buildOverpassQL("aliens", { industry: "aliens", city: "Dallas" })).toThrow();
+  });
+});
+
+describe("buildAreaProbeQL / probeFoundArea (guardia contra el cero silencioso)", () => {
+  it("genera el probe solo para búsquedas por ciudad", () => {
+    expect(buildAreaProbeQL({ industry: "restaurants", city: "Toronto", state: "ON", country: "CA" }))
+      .toContain(".searchArea out count;");
+    expect(buildAreaProbeQL({ industry: "restaurants", bbox: [1, 2, 3, 4] })).toBeNull();
+    expect(buildAreaProbeQL({ industry: "restaurants", center: { lat: 1, lon: 2 }, radiusKm: 5 })).toBeNull();
+  });
+
+  it("interpreta la respuesta out count de Overpass (verificada en vivo)", () => {
+    // Shape real: Toronto -> areas 1; ciudad inexistente -> areas 0.
+    expect(probeFoundArea({ elements: [{ type: "count", id: 0, tags: { areas: "1", total: "1" } } as never] })).toBe(true);
+    expect(probeFoundArea({ elements: [{ type: "count", id: 0, tags: { areas: "0", total: "0" } } as never] })).toBe(false);
+    expect(probeFoundArea({ elements: [] })).toBe(false);
+  });
+
+  it("no genera probe redundante para el caso ya resuelto por alias", () => {
+    const ql = buildAreaProbeQL({ industry: "restaurants", city: "London", state: "Greater London", country: "GB" });
+    expect(ql).toContain('area["name"="Greater London"]');
+  });
+});
+
+describe("errores de industria", () => {
+  it("throws on unknown industry (probe path included)", () => {
     expect(() => buildOverpassQL("aliens", { industry: "aliens", city: "Dallas" })).toThrow();
   });
 });

@@ -19,7 +19,22 @@ export default async function DashboardPage() {
         WHERE status = 'error' AND created_at > NOW() - INTERVAL '24 hours') AS failed_tasks,
       -- Atascada = 'running' sin avanzar más allá del lock de 15 minutos.
       (SELECT COUNT(*)::int FROM scrape_tasks
-        WHERE status = 'running' AND created_at < NOW() - INTERVAL '30 minutes') AS stuck_tasks`,
+        WHERE status = 'running' AND created_at < NOW() - INTERVAL '30 minutes') AS stuck_tasks,
+      -- Guardia contra el cero silencioso (caso Londres): mercados que alguna
+      -- vez produjeron leads y cuyas tareas de las últimas 24 h dieron todas 0.
+      (SELECT COUNT(DISTINCT t.location)::int FROM scrape_tasks t
+        WHERE t.status = 'completed'
+          AND t.finished_at > NOW() - INTERVAL '24 hours'
+          AND COALESCE(t.leads_count, 0) = 0
+          AND EXISTS (
+            SELECT 1 FROM scrape_tasks h
+            WHERE h.location = t.location AND h.status = 'completed'
+              AND COALESCE(h.leads_count, 0) > 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM scrape_tasks r
+            WHERE r.location = t.location AND r.status = 'completed'
+              AND r.finished_at > NOW() - INTERVAL '24 hours'
+              AND COALESCE(r.leads_count, 0) > 0)) AS zero_markets`,
     db`SELECT COALESCE(t.keyword, l.source) AS niche, COUNT(l.id)::int AS count
       FROM leads l LEFT JOIN scrape_tasks t ON t.id = l.task_id
       GROUP BY COALESCE(t.keyword, l.source) ORDER BY count DESC LIMIT 6`,
@@ -42,6 +57,7 @@ export default async function DashboardPage() {
         running: Number(stats?.running_tasks ?? 0),
         failed: Number(stats?.failed_tasks ?? 0),
         stuck: Number(stats?.stuck_tasks ?? 0),
+        zeroMarkets: Number(stats?.zero_markets ?? 0),
       }}
       niches={nicheRows.map((row) => ({ niche: String(row.niche ?? ""), count: Number(row.count ?? 0) }))}
       days={dayRows.map((row) => ({
