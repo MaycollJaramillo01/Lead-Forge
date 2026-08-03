@@ -62,8 +62,14 @@ export async function listSmartleadCampaigns(): Promise<ListCampaignsResult> {
   }
 
   const response = await fetch(
-    `https://server.smartlead.ai/api/v1/campaigns?api_key=${encodeURIComponent(apiKey)}`,
-    { method: "GET", headers: { Accept: "application/json" } },
+    "https://server.smartlead.ai/api/v1/campaigns",
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+    },
   );
 
   const rawBody = await response.text();
@@ -113,10 +119,17 @@ function formatLocation(lead: SmartleadLeadInput): string {
   return [lead.city, lead.region, lead.postalCode].filter(Boolean).join(", ") || lead.country || "";
 }
 
-function campaignEndpoint(campaignId: string, apiKey: string): string {
+function campaignEndpoint(campaignId: string): string {
   const safeCampaignId = encodeURIComponent(campaignId);
-  const safeApiKey = encodeURIComponent(apiKey);
-  return `https://server.smartlead.ai/api/v1/campaigns/${safeCampaignId}/leads?api_key=${safeApiKey}`;
+  return `https://api.smartlead.ai/api/v1/campaigns/${safeCampaignId}/leads`;
+}
+
+function apiHeaders(apiKey: string): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
 }
 
 function leadPayload(lead: SmartleadLeadInput) {
@@ -131,8 +144,6 @@ function leadPayload(lead: SmartleadLeadInput) {
     location: formatLocation(lead),
     linkedin_profile: lead.linkedin || "",
     custom_fields: {
-      // Smartlead custom-field keys are case-sensitive and must match the
-      // account field names exactly.
       "Pain score": lead.painScore ?? 0,
       "Recommended service": lead.recommendedService ?? "",
     },
@@ -172,12 +183,9 @@ export async function pushLeadsToSmartlead(args: PushLeadsArgs): Promise<Smartle
     lead_list: args.leads.map(leadPayload),
   };
 
-  const response = await fetch(campaignEndpoint(args.campaignId, apiKey), {
+  const response = await fetch(campaignEndpoint(args.campaignId), {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
+    headers: apiHeaders(apiKey),
     body: JSON.stringify(payload),
   });
 
@@ -232,8 +240,8 @@ async function findExistingLeadIds(
 
   while (remaining.size) {
     const response = await fetch(
-      `${campaignEndpoint(campaignId, apiKey)}&offset=${offset}&limit=100`,
-      { method: "GET", headers: { Accept: "application/json" } },
+      `${campaignEndpoint(campaignId)}?offset=${offset}&limit=100`,
+      { method: "GET", headers: apiHeaders(apiKey) },
     );
     const rawBody = await response.text();
     let parsed: unknown = null;
@@ -278,7 +286,6 @@ async function findExistingLeadIds(
   return { ok: true, leadIdsByEmail };
 }
 
-/** Update leads that were previously created before the custom-field mapping was fixed. */
 export async function updateExistingLeadsInSmartlead(
   args: PushLeadsArgs,
 ): Promise<SmartleadSyncResult> {
@@ -325,11 +332,12 @@ export async function updateExistingLeadsInSmartlead(
       failures.push({ id: lead.id, status: 404, error: "Lead not found in campaign" });
       continue;
     }
+    const safeId = encodeURIComponent(smartleadId);
     const response = await fetch(
-      `${campaignEndpoint(args.campaignId, apiKey).replace("/leads?", `/leads/${encodeURIComponent(smartleadId)}?`)}`,
+      `https://api.smartlead.ai/api/v1/campaigns/${encodeURIComponent(args.campaignId)}/leads/${safeId}`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: apiHeaders(apiKey),
         body: JSON.stringify(leadPayload(lead)),
       },
     );

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { listSmartleadCampaigns } from "@/lib/smartlead";
 import { countSmartleadPending } from "@/lib/smartlead-sync";
+import { requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const session = await auth();
+  const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const [result, pendingLeads] = await Promise.all([

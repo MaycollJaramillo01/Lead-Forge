@@ -1,4 +1,3 @@
-import axios from "axios";
 import {
   finalizeUsageReservation,
   logUsage,
@@ -60,10 +59,6 @@ export function selectHunterContact(emails: HunterEmail[]): HunterEmail | undefi
   return ranked.find((candidate) => Boolean(candidate.value));
 }
 
-/**
- * Domain → best contact email. Called ONLY from the enrich job for hot leads
- * (free tier is tiny — guarded by BUDGET_HUNTER_MONTHLY).
- */
 export async function findEmail(domain: string): Promise<HunterResult> {
   const key = process.env.HUNTER_API_KEY;
   if (!key) {
@@ -93,25 +88,48 @@ export async function findEmail(domain: string): Promise<HunterResult> {
       raw: { skipped: "budget", cap: reservation.cap, used: reservation.used },
     };
   }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+
   try {
-    const res = await axios.get(URL, {
-      params: { domain, api_key: key },
-      timeout: 20_000,
+    const params = new URLSearchParams({ domain, api_key: key });
+    const res = await fetch(`${URL}?${params.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
     });
+    clearTimeout(timeout);
+
+    const retryableStatus = res.status === 429 || res.status >= 500;
+
     if (reservation.reservationId) {
       await finalizeUsageReservation(reservation.reservationId, {
         httpStatus: res.status,
-        creditsUsed: 1,
+        creditsUsed: retryableStatus ? 0 : 1,
+        release: retryableStatus,
       });
     } else {
       await logUsage({
         provider: "hunter",
         endpoint: "domain-search",
         httpStatus: res.status,
-        creditsUsed: 1,
+        creditsUsed: retryableStatus ? 0 : 1,
+        cached: retryableStatus,
       });
     }
-    const emails = Array.isArray(res.data?.data?.emails) ? res.data.data.emails as HunterEmail[] : [];
+
+    if (retryableStatus) {
+      throw new HunterRetryableError(
+        res.status === 429
+          ? "Hunter rate limit reached"
+          : "Hunter request failed with HTTP " + res.status,
+        res.status,
+      );
+    }
+
+    const data = await res.json();
+    const emails = Array.isArray(data?.data?.emails) ? data.data.emails as HunterEmail[] : [];
     const best = selectHunterContact(emails);
     return {
       outcome: best?.value ? "found" : "not_found",
@@ -120,14 +138,27 @@ export async function findEmail(domain: string): Promise<HunterResult> {
       name: [best?.first_name, best?.last_name].filter(Boolean).join(" ") || null,
       position: best?.position?.trim() || null,
       verificationStatus: best?.verification?.status?.trim().toLowerCase() || null,
-      raw: res.data?.data ?? null,
+      raw: data?.data ?? null,
     };
   } catch (err) {
-    const status = axios.isAxiosError(err) ? err.response?.status ?? 0 : 0;
-    const retryable =
-      status === 429 ||
-      status >= 500 ||
-      (axios.isAxiosError(err) && ["ECONNABORTED", "ETIMEDOUT", "ECONNRESET"].includes(err.code ?? ""));
+    clearTimeout(timeout);
+
+    if (err instanceof HunterRetryableError) throw err;
+
+    let status = 0;
+    const retryable = (function () {
+      if (err instanceof TypeError) {
+        return ["fetch failed", "network error", "timeout", "aborted"].some((s) => err.message.toLowerCase().includes(s));
+      }
+      return false;
+    })();
+
+    if (err instanceof Response) {
+      status = err.status;
+    } else if (err && typeof err === "object" && "status" in err) {
+      status = (err as { status: number }).status;
+    }
+
     if (reservation.reservationId) {
       await finalizeUsageReservation(reservation.reservationId, {
         httpStatus: status,
@@ -159,5 +190,7 @@ export async function findEmail(domain: string): Promise<HunterResult> {
       verificationStatus: null,
       raw: null,
     };
+  } finally {
+    clearTimeout(timeout);
   }
 }

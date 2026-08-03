@@ -2,10 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
 
-vi.mock("@/auth", () => ({
-  auth: vi.fn().mockResolvedValue({
+vi.mock("@/lib/security/session", () => ({
+  requireApprovedSession: vi.fn().mockResolvedValue({
     user: { id: "00000000-0000-4000-8000-000000000001", approved: true, role: "admin" },
   }),
+}));
+vi.mock("@/lib/security/rate-limit", () => ({
+  rateLimit: vi.fn().mockResolvedValue({ allowed: true, count: 1 }),
+  clientIp: vi.fn().mockReturnValue("127.0.0.1"),
+  rateLimitHeaders: vi.fn().mockReturnValue({}),
 }));
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
 

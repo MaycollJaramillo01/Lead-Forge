@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { listSmartleadCampaigns, countSmartleadPending, auth } = vi.hoisted(() => ({
+const { listSmartleadCampaigns, countSmartleadPending, requireApprovedSession } = vi.hoisted(() => ({
   listSmartleadCampaigns: vi.fn(),
   countSmartleadPending: vi.fn().mockResolvedValue(0),
-  auth: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  requireApprovedSession: vi.fn().mockResolvedValue({ user: { id: "user-1", approved: true } }),
 }));
 
-vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/smartlead", () => ({ listSmartleadCampaigns }));
 vi.mock("@/lib/smartlead-sync", () => ({ countSmartleadPending }));
+vi.mock("@/lib/security/session", () => ({ requireApprovedSession }));
 
 import { GET } from "@/app/api/export/smartlead/campaigns/route";
 
@@ -16,7 +16,7 @@ describe("GET /api/export/smartlead/campaigns", () => {
   beforeEach(() => {
     listSmartleadCampaigns.mockReset();
     countSmartleadPending.mockReset().mockResolvedValue(362);
-    auth.mockReset().mockResolvedValue({ user: { id: "user-1" } });
+    requireApprovedSession.mockReset().mockResolvedValue({ user: { id: "user-1", approved: true } });
   });
 
   it("returns the campaign list and pending count for an authenticated user", async () => {
@@ -36,7 +36,7 @@ describe("GET /api/export/smartlead/campaigns", () => {
   });
 
   it("rejects unauthenticated requests", async () => {
-    auth.mockResolvedValueOnce(null);
+    requireApprovedSession.mockResolvedValueOnce(null);
 
     const response = await GET();
 

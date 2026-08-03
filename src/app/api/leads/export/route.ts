@@ -10,6 +10,8 @@ import { leadsQuerySchema } from "@/lib/validation";
 import { buildCsv } from "@/lib/outreach/csv";
 import { recordSecurityEvent } from "@/lib/security/audit-log";
 import { requireApprovedSession } from "@/lib/security/session";
+import { buildLeadsQueryConditions } from "@/lib/leads/query-conditions";
+import { rateLimit, clientIp, rateLimitHeaders } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -251,6 +253,15 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const ip = clientIp(req.headers) ?? "unknown";
+  const rl = await rateLimit(`leads-export:${ip}`, 5, 60);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests" },
+      { status: 429, headers: rateLimitHeaders(5, rl) },
+    );
+  }
+
   const searchParams = new URL(req.url).searchParams;
   const raw = Object.fromEntries(searchParams);
   const repeatedPriorities = searchParams.getAll("priority");
@@ -267,62 +278,16 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   const shouldReserve =
     allowReservation && (query.reserve ?? (format === "email" || format === "call"));
 
-  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
-  const values: unknown[] = [];
-  let index = 1;
-  let taskJoin = "";
-  let nameSelect = "l.name";
-  let phoneSelect = "l.phone";
-
-  if (query.state) { conditions.push(`l.region = $${index++}`); values.push(query.state); }
-  if (query.zip) { conditions.push(`l.postal_code = $${index++}`); values.push(query.zip); }
-  if (query.industry) { conditions.push(`l.keyword = $${index++}`); values.push(query.industry); }
-  if (query.category) { conditions.push(`l.category ILIKE $${index++}`); values.push(`%${query.category}%`); }
-  if (query.location) {
-    conditions.push(`CONCAT_WS(' ', l.city, l.region, l.postal_code, l.location) ILIKE $${index++}`);
-    values.push(`%${query.location}%`);
-  }
-  if (query.priority?.length) {
-    conditions.push(`l.priority = ANY($${index++}::text[])`);
-    values.push(query.priority.filter((value) => ["critical", "high", "medium", "low"].includes(value)));
-  }
-  if (query.minScore != null) { conditions.push(`l.opportunity_score >= $${index++}`); values.push(query.minScore); }
-  if (query.minPainScore != null) { conditions.push(`l.pain_score >= $${index++}`); values.push(query.minPainScore); }
-  if (query.maxPainScore != null) { conditions.push(`l.pain_score <= $${index++}`); values.push(query.maxPainScore); }
-  if (query.hasWebsite != null) conditions.push(query.hasWebsite ? `NULLIF(l.website, '') IS NOT NULL` : `NULLIF(l.website, '') IS NULL`);
-  if (query.hasSsl != null) { conditions.push(`l.has_ssl = $${index++}`); values.push(query.hasSsl); }
-  if (query.maxPageSpeed != null) { conditions.push(`l.page_speed_score <= $${index++}`); values.push(query.maxPageSpeed); }
-  if (query.service) {
-    conditions.push(`(l.recommended_service = $${index} OR l.score_breakdown->>'recommended_service' = $${index++})`);
-    values.push(query.service);
-  }
-  if (query.emailVerificationStatus) {
-    conditions.push(`l.email_verification_status = $${index++}`);
-    values.push(query.emailVerificationStatus);
-  }
-  if (query.dncStatus) {
-    conditions.push(`l.dnc_status = $${index++}`);
-    values.push(query.dncStatus);
-  }
-  if (query.outreachStatus) {
-    conditions.push(`l.outreach_status = $${index++}`);
-    values.push(query.outreachStatus);
-  }
-
+const qc = buildLeadsQueryConditions(query);
+  const { conditions, values: baseValues, index, taskJoin, nameSelect, phoneSelect } = qc;
   const emailReady = `(NULLIF(COALESCE(l.owner_email, l.email), '') IS NOT NULL AND l.email_verification_status = 'verified')`;
   const callContactable = `(l.phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')`;
-  if (query.channel === "email") conditions.push(`(${emailReady} AND NOT ${callContactable})`);
-  if (query.channel === "call") conditions.push(`(${callContactable} AND NOT ${emailReady})`);
-  if (query.channel === "both") conditions.push(`(${emailReady} AND ${callContactable})`);
-  if (query.channel === "none") conditions.push(`(NOT ${emailReady} AND NOT ${callContactable})`);
 
   if (format === "email" || format === "call") {
     conditions.push(`l.outreach_status = 'not_contacted'`);
   }
   if (format === "email") {
     conditions.push(emailReady);
-    // Base legal por país (CASL/PECR): sin esto, exportar leads CA/GB a una
-    // campaña de email expone a sanciones directas. Ver emailCompliance.ts.
     conditions.push(emailEligibilitySql("l"));
     conditions.push(`
       NOT EXISTS (
@@ -344,13 +309,8 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   }
   if (format === "call") conditions.push(`l.dnc_status = 'clear'`);
 
-  if (query.task) {
-    taskJoin = `JOIN task_leads selected_tl ON selected_tl.lead_id = l.id AND selected_tl.task_id = $${index++}`;
-    values.push(query.task);
-    nameSelect = "selected_tl.business_name_snapshot";
-    phoneSelect = "selected_tl.phone_snapshot";
-  }
-
+  const values = [...baseValues];
+  let valueIndex = index;
   values.push(query.maxRows);
   const sql = getSql();
   const selected = await sql(`
@@ -365,7 +325,7 @@ async function exportLeads(req: Request, allowReservation: boolean) {
     FROM leads l ${taskJoin}
     WHERE ${conditions.join(" AND ")}
     ORDER BY l.opportunity_score DESC, l.pain_score DESC, l.created_at ASC, l.id ASC
-    LIMIT $${index}
+    LIMIT $${valueIndex}
   `, values) as ExportRow[];
 
   let rows = preferredRows(selected, format);

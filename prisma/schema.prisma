@@ -130,6 +130,10 @@ model leads {
   @@index([dnc_status], map: "idx_leads_dnc_status")
   @@index([outreach_batch_id], map: "idx_leads_outreach_batch")
   @@index([synced_to_smartlead, created_at(sort: Asc), id], map: "idx_leads_smartlead_pending")
+  @@index([region, keyword, created_at(sort: Desc)], map: "idx_leads_region_keyword")
+  @@index([postal_code, created_at(sort: Desc)], map: "idx_leads_postal_code")
+  @@index([source, created_at(sort: Desc)], map: "idx_leads_source")
+  @@index([city, created_at(sort: Desc)], map: "idx_leads_city")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.

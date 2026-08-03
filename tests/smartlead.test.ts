@@ -85,10 +85,9 @@ describe("pushLeadsToSmartlead", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(
-      "https://server.smartlead.ai/api/v1/campaigns/3742871/leads?api_key=test-key",
-    );
+    expect(url).toBe("https://api.smartlead.ai/api/v1/campaigns/3742871/leads");
     expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer test-key");
     const body = JSON.parse(init.body as string);
     expect(body.lead_list).toEqual([
       {
@@ -194,8 +193,9 @@ describe("pushLeadsToSmartlead", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]![0]).toBe(
-      "https://server.smartlead.ai/api/v1/campaigns/3742871/leads/987?api_key=test-key",
+      "https://api.smartlead.ai/api/v1/campaigns/3742871/leads/987",
     );
+    expect(fetchMock.mock.calls[1]![1].headers.Authorization).toBe("Bearer test-key");
     const updateBody = JSON.parse(fetchMock.mock.calls[1]![1].body as string);
     expect(updateBody.custom_fields).toEqual({
       "Pain score": 82,
@@ -231,7 +231,7 @@ describe("listSmartleadCampaigns", () => {
       status: 200,
       text: async () =>
         JSON.stringify([
-          { id: 3742871, name: "Campaña Prueba LeadForge", status: "DRAFTED" },
+          { id: 3742871, name: "Campea Prueba LeadForge", status: "DRAFTED" },
           { id: 99, status: "ACTIVE" },
         ]),
     });
@@ -240,13 +240,13 @@ describe("listSmartleadCampaigns", () => {
     const result = await listSmartleadCampaigns();
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://server.smartlead.ai/api/v1/campaigns?api_key=test-key",
-      expect.objectContaining({ method: "GET" }),
+      "https://server.smartlead.ai/api/v1/campaigns",
+      { method: "GET", headers: { Accept: "application/json", Authorization: "Bearer test-key" } },
     );
     expect(result).toEqual({
       ok: true,
       campaigns: [
-        { id: "3742871", name: "Campaña Prueba LeadForge", status: "DRAFTED" },
+        { id: "3742871", name: "Campea Prueba LeadForge", status: "DRAFTED" },
         { id: "99", name: "Campaign 99", status: "ACTIVE" },
       ],
     });
