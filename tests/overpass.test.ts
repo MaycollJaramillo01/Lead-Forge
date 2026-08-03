@@ -20,11 +20,13 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["craft"="hvac"](around:10000,32.78,-96.8);');
   });
 
+  // El ejemplo era Londres, pero ese caso no existe en OSM y devolvía área
+  // vacía (ver el test dedicado más abajo). Se usa Leeds, que sí anida.
   it("scopes a UK city to its administrative region and country", () => {
-    const ql = buildOverpassQL("roofing", { industry: "roofing", city: "London", state: "Greater London", country: "GB" });
+    const ql = buildOverpassQL("roofing", { industry: "roofing", city: "Leeds", state: "West Yorkshire", country: "GB" });
     expect(ql).toContain('area["ISO3166-1"="GB"]["admin_level"="2"]->.country;');
-    expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.st;');
-    expect(ql).toContain('area["name"="London"]["boundary"="administrative"](area.st)->.searchArea;');
+    expect(ql).toContain('area["name"="West Yorkshire"]["boundary"="administrative"]->.st;');
+    expect(ql).toContain('area["name"="Leeds"]["boundary"="administrative"](area.st)->.searchArea;');
     expect(ql).toContain('node["craft"="roofer"](area.searchArea)(area.country);');
   });
 
@@ -41,6 +43,27 @@ describe("buildOverpassQL", () => {
     expect(ql).toContain('node["craft"="cleaning"](area.searchArea)(area.country);');
     expect(ql).toContain('node["shop"="dry_cleaning"](area.searchArea)(area.country);');
     expect(ql).toContain('node["office"="company"](area.searchArea)(area.country);');
+  });
+
+  // Verificado contra Overpass: no existe ninguna relación administrativa
+  // "London" (ni dentro de Greater London ni en su bbox), así que la consulta
+  // anidada devolvía área vacía y 0 leads en el mercado más grande del Reino
+  // Unido. El área "Greater London" tiene 6.040 restaurantes.
+  it("resuelve Londres por su límite real 'Greater London', sin anidarlo en sí mismo", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", city: "London", state: "Greater London", country: "GB",
+    });
+    expect(ql).toContain('area["name"="Greater London"]["boundary"="administrative"]->.searchArea;');
+    expect(ql).not.toContain('area["name"="London"]');
+    expect(ql).not.toContain("->.st;");
+  });
+
+  it("no altera otras ciudades británicas que sí existen como límite", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", city: "Manchester", state: "Greater Manchester", country: "GB",
+    });
+    expect(ql).toContain('area["name"="Greater Manchester"]["boundary"="administrative"]->.st;');
+    expect(ql).toContain('area["name"="Manchester"]["boundary"="administrative"](area.st)->.searchArea;');
   });
 
   it("throws on unknown industry", () => {

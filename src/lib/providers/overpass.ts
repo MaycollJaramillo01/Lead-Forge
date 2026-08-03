@@ -55,6 +55,14 @@ interface AreaSpec {
  *   2. bbox               -> (minLat,minLon,maxLat,maxLon)
  *   3. city (+ state)     -> Overpass `area` set (zero external geocoding)
  */
+/**
+ * Nombre corriente de ciudad -> nombre real del límite administrativo en OSM,
+ * por país. Solo entradas verificadas contra Overpass.
+ */
+const OSM_CITY_ALIASES: Record<string, string> = {
+  "GB:london": "Greater London",
+};
+
 function resolveArea(p: DiscoveryParams): AreaSpec {
   if (p.center && p.radiusKm) {
     const meters = Math.round(p.radiusKm * 1000);
@@ -66,8 +74,18 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
   }
   if (p.city) {
     // Disambiguate by state via admin boundaries when provided.
-    const stateCode = p.state?.trim();
     const country = p.country ?? "US";
+    // Algunas ciudades no existen en OSM con su nombre corriente: el límite
+    // administrativo de Londres se llama "Greater London" y no hay ninguna
+    // relación "London", así que la consulta anterior devolvía área vacía y
+    // 0 leads en el mercado más grande del Reino Unido (verificado contra
+    // Overpass: 0 relaciones "London" vs 6.040 restaurantes en el área
+    // "Greater London").
+    const city = OSM_CITY_ALIASES[`${country}:${p.city.trim().toLowerCase()}`] ?? p.city;
+    // Si la ciudad resuelta ES la región, anidarla dentro de sí misma da
+    // vacío; en ese caso se busca directamente sobre el área.
+    const rawState = p.state?.trim();
+    const stateCode = rawState && rawState.toLowerCase() === city.toLowerCase() ? undefined : rawState;
     // A same-named city exists in other countries (Santa Ana/El Salvador,
     // Brownsville/PA vs TX). Constrain every result element to the country area
     // as well, which is a reliable node-in-area filter, so homonyms drop out.
@@ -80,8 +98,8 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
         : `area["name"="${stateCode}"]["boundary"="administrative"]->.st;\n`
       : "";
     const cityArea = stateCode
-      ? `area["name"="${p.city}"]["boundary"="administrative"](area.st)->.searchArea;`
-      : `area["name"="${p.city}"]["boundary"="administrative"]->.searchArea;`;
+      ? `area["name"="${city}"]["boundary"="administrative"](area.st)->.searchArea;`
+      : `area["name"="${city}"]["boundary"="administrative"]->.searchArea;`;
     return {
       clause: "(area.searchArea)(area.country)",
       preamble: `${countryArea}${stateFilter}${cityArea}\n`,
