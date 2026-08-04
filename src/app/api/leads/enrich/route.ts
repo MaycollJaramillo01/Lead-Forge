@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
-import { requireApprovedSession, getWorkspaceId } from "@/lib/security/session";
+import { getWorkspaceId } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -82,7 +82,9 @@ export async function POST(request: Request) {
   // Small chunks protect external quotas while allSettled isolates per-lead failures.
   for (let index = 0; index < uniqueIds.length; index += 2) {
     const chunk = uniqueIds.slice(index, index + 2);
-    const settled = await Promise.allSettled(chunk.map((id) => enrichLeadById(id, force)));
+    const settled = await Promise.allSettled(
+      chunk.map((id) => enrichLeadById(id, force, workspaceId)),
+    );
     settled.forEach((result, offset) => {
       const id = chunk[offset];
       if (result.status === "fulfilled") leads.push(result.value);

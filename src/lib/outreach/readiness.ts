@@ -7,6 +7,10 @@ import { gbEmailEnabled } from "./emailCompliance";
  * src/app/api/leads/export/route.ts (mismas condiciones SQL + la preferencia
  * de canal de classifyChannel), para que el panel no prometa filas que el
  * CSV después no trae. Si cambian las reglas del export, cambian acá también.
+ *
+ * ponytail: contact_suppressions queda global a propósito, no por subcuenta.
+ * Una baja o un DNC es una obligación legal frente a la persona, no frente al
+ * workspace: si se suprime en una subcuenta debe suprimirse en todas.
  */
 export interface LaneReadiness {
   /** Filas que bajaría el CSV de esta campaña ahora mismo. */
@@ -21,7 +25,7 @@ export interface OutreachReadiness {
   totalLeads: number;
 }
 
-export async function getOutreachReadiness(): Promise<OutreachReadiness> {
+export async function getOutreachReadiness(workspaceId: string): Promise<OutreachReadiness> {
   const sql = getSql();
   const rows = await sql`
     WITH base AS (
@@ -60,6 +64,7 @@ export async function getOutreachReadiness(): Promise<OutreachReadiness> {
         ) AS email_suppressed
       FROM leads l
       WHERE LOWER(COALESCE(l.source, '')) <> 'yelp'
+        AND l.workspace_id = ${workspaceId}
     ),
     routed AS (
       SELECT *,

@@ -32,12 +32,29 @@ export interface SmartleadAutomaticEnrichmentResult {
   errors: Array<{ id: string; error: string }>;
 }
 
-export async function countSmartleadReadyLeads(): Promise<number> {
+/**
+ * Subcuentas con Smartlead contratado. El cron recorre solo estas: las
+ * integraciones externas se activan por cliente, no para todo el inventario.
+ */
+export async function findSmartleadWorkspaces(): Promise<Array<{ id: string; name: string }>> {
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id::text AS id, name FROM workspaces
+    WHERE smartlead_enabled = true ORDER BY name
+  `;
+  return (rows as Array<Record<string, unknown>>).map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+  }));
+}
+
+export async function countSmartleadReadyLeads(workspaceId: string): Promise<number> {
   const sql = getSql();
   const rows = await sql`
     SELECT COUNT(*)::int AS count
     FROM leads l
-    WHERE COALESCE(l.synced_to_smartlead, false) = false
+    WHERE l.workspace_id = ${workspaceId}
+      AND COALESCE(l.synced_to_smartlead, false) = false
       AND l.enrichment_status = 'completed'
       AND l.enriched_at >= NOW() - INTERVAL '7 days'
       AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
@@ -51,13 +68,17 @@ export async function countSmartleadReadyLeads(): Promise<number> {
   return Number((rows as Array<Record<string, unknown>>)[0]?.count ?? 0);
 }
 
-export async function findSmartleadEnrichmentCandidates(limit: number): Promise<string[]> {
+export async function findSmartleadEnrichmentCandidates(
+  limit: number,
+  workspaceId: string,
+): Promise<string[]> {
   const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
   const sql = getSql();
   const rows = await sql`
     SELECT l.id::text AS id
     FROM leads l
-    WHERE COALESCE(l.synced_to_smartlead, false) = false
+    WHERE l.workspace_id = ${workspaceId}
+      AND COALESCE(l.synced_to_smartlead, false) = false
       AND NULLIF(TRIM(l.website), '') IS NOT NULL
       AND (
         l.enrichment_status IS DISTINCT FROM 'completed'
@@ -84,9 +105,10 @@ export async function findSmartleadEnrichmentCandidates(limit: number): Promise<
 
 export async function enrichSmartleadReadinessChunk(
   leadIds: string[],
+  workspaceId: string,
 ): Promise<SmartleadAutomaticEnrichmentResult> {
   const settled = await Promise.allSettled(
-    leadIds.map((leadId) => enrichLeadById(leadId, false)),
+    leadIds.map((leadId) => enrichLeadById(leadId, false, workspaceId)),
   );
   const errors: SmartleadAutomaticEnrichmentResult["errors"] = [];
   let processed = 0;

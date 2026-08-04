@@ -40,6 +40,8 @@ function lead(overrides: Partial<NormalizedLead> = {}): NormalizedLead {
   };
 }
 
+const WS = "11111111-1111-4111-8111-111111111111";
+
 describe("excludeRecentlySeen: fusión en vez de descarte", () => {
   beforeEach(() => sqlMock.mockReset());
 
@@ -49,8 +51,18 @@ describe("excludeRecentlySeen: fusión en vez de descarte", () => {
       dedupe_key: withPhone.dedupeKey,
       stored_sin_telefono: true, stored_sin_web: false, stored_sin_email: false,
     }]);
-    const kept = await excludeRecentlySeen([withPhone]);
+    const kept = await excludeRecentlySeen([withPhone], WS);
     expect(kept).toHaveLength(1); // fluye a persistLead, cuyo upsert fusiona
+  });
+
+  it("la ventana de dedup se limita a la subcuenta que busca", async () => {
+    const fresh = prepareLead(lead());
+    sqlMock.mockResolvedValue([]);
+    await excludeRecentlySeen([fresh], WS);
+    // Sin este filtro, un negocio captado por otra subcuenta desaparecía de
+    // esta búsqueda y esta subcuenta nunca llegaba a tenerlo.
+    expect((sqlMock.mock.calls[0]?.[0] as TemplateStringsArray).join(" ")).toContain("workspace_id");
+    expect(sqlMock.mock.calls[0]).toContain(WS);
   });
 
   it("descarta la recaptura que no aporta ningún dato nuevo", async () => {
@@ -59,7 +71,7 @@ describe("excludeRecentlySeen: fusión en vez de descarte", () => {
       dedupe_key: bare.dedupeKey,
       stored_sin_telefono: true, stored_sin_web: true, stored_sin_email: true,
     }]);
-    expect(await excludeRecentlySeen([bare])).toHaveLength(0);
+    expect(await excludeRecentlySeen([bare], WS)).toHaveLength(0);
   });
 
   it("descarta la recaptura con teléfono cuando el guardado ya tiene teléfono", async () => {
@@ -68,12 +80,12 @@ describe("excludeRecentlySeen: fusión en vez de descarte", () => {
       dedupe_key: withPhone.dedupeKey,
       stored_sin_telefono: false, stored_sin_web: false, stored_sin_email: false,
     }]);
-    expect(await excludeRecentlySeen([withPhone])).toHaveLength(0);
+    expect(await excludeRecentlySeen([withPhone], WS)).toHaveLength(0);
   });
 
   it("deja pasar sin cambios lo que no está en la ventana", async () => {
     const fresh = prepareLead(lead());
     sqlMock.mockResolvedValue([]);
-    expect(await excludeRecentlySeen([fresh])).toHaveLength(1);
+    expect(await excludeRecentlySeen([fresh], WS)).toHaveLength(1);
   });
 });

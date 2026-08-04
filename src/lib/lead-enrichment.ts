@@ -54,78 +54,131 @@ export interface PainScoreResult {
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
+const OBSOLETE_TECH = new Set(["adobe flash", "joomla", "drupal 7", "flash", "frontpage"]);
+
+const NO_SERVICE_MATCH = "Auditoría digital gratuita";
+
+interface PainRule {
+  /** Puntos que suma CADA hallazgo de esta regla. */
+  points: number;
+  /**
+   * Servicio a vender si esta es la regla más grave que encontró algo. La
+   * prioridad es el orden de PAIN_RULES: gana la primera que dispare.
+   */
+  service?: string;
+  /** Cero o más señales. Varias (tech obsoleta) suman `points` cada una. */
+  find(lead: Partial<EnrichedLead>): string[];
+}
+
+/**
+ * Orden = prioridad comercial. Mover una regla hacia arriba la vuelve el
+ * servicio recomendado preferente; los puntos son independientes del orden.
+ */
+const PAIN_RULES: PainRule[] = [
+  {
+    points: 50,
+    service: "Desarrollo web completo",
+    find: (l) => (l.website ? [] : ["Sin sitio web"]),
+  },
+  {
+    points: 30,
+    service: "Optimización de velocidad web",
+    find: (l) =>
+      l.page_speed_score !== undefined && l.page_speed_score < 50
+        ? [`Web muy lenta (${l.page_speed_score}/100)`]
+        : [],
+  },
+  {
+    points: 15,
+    service: "Optimización web",
+    find: (l) =>
+      l.page_speed_score !== undefined && l.page_speed_score >= 50 && l.page_speed_score < 70
+        ? [`Web lenta (${l.page_speed_score}/100)`]
+        : [],
+  },
+  {
+    points: 20,
+    service: "Seguridad web + SSL",
+    find: (l) => (l.has_ssl === false ? ["Sin certificado de seguridad (SSL)"] : []),
+  },
+  {
+    points: 10,
+    find: (l) => (l.owner_email ? [] : ["No se encontró email de contacto directo"]),
+  },
+  {
+    points: 25,
+    service: "Rediseño web moderno",
+    find: (l) =>
+      (l.tech_stack ?? [])
+        .filter((tech) => OBSOLETE_TECH.has(tech.toLowerCase()))
+        .map((tech) => `Tecnología obsoleta: ${tech}`),
+  },
+  {
+    points: 15,
+    service: "Migración a CMS moderno",
+    find: (l) =>
+      l.has_cms === false && l.website ? ["Web sin sistema de gestión de contenido"] : [],
+  },
+  {
+    points: 20,
+    service: "Gestión de reputación digital",
+    find: (l) =>
+      l.rating !== undefined && l.rating < 3.5 && (l.reviews_count ?? 0) > 5
+        ? [`Reputación baja en Google (${l.rating}/5)`]
+        : [],
+  },
+  {
+    points: 10,
+    service: "Marketing de reputación y reviews",
+    find: (l) =>
+      l.reviews_count !== undefined && l.reviews_count < 10
+        ? ["Poca presencia en reseñas online"]
+        : [],
+  },
+  {
+    points: 10,
+    service: "Gestión de redes sociales",
+    find: (l) =>
+      l.social_profiles &&
+      !l.social_profiles.facebook &&
+      !l.social_profiles.instagram &&
+      !l.social_profiles.linkedin
+        ? ["Sin presencia en redes sociales detectada"]
+        : [],
+  },
+  {
+    points: 5,
+    find: (l) =>
+      l.website && !l.owner_email ? ["Web existe pero es difícil contactar al dueño"] : [],
+  },
+];
+
+function painPriority(score: number): LeadPriority {
+  if (score >= 70) return "critical";
+  if (score >= 50) return "high";
+  if (score >= 30) return "medium";
+  return "low";
+}
+
 export function calculatePainScore(lead: Partial<EnrichedLead>): PainScoreResult {
-  let score = 0;
   const signals: string[] = [];
+  let score = 0;
   let recommended_service = "";
 
-  if (!lead.website) {
-    score += 50;
-    signals.push("Sin sitio web");
-    recommended_service = "Desarrollo web completo";
-  }
-  if (lead.page_speed_score !== undefined && lead.page_speed_score < 50) {
-    score += 30;
-    signals.push(`Web muy lenta (${lead.page_speed_score}/100)`);
-    if (!recommended_service) recommended_service = "Optimización de velocidad web";
-  } else if (lead.page_speed_score !== undefined && lead.page_speed_score < 70) {
-    score += 15;
-    signals.push(`Web lenta (${lead.page_speed_score}/100)`);
-    if (!recommended_service) recommended_service = "Optimización web";
-  }
-  if (lead.has_ssl === false) {
-    score += 20;
-    signals.push("Sin certificado de seguridad (SSL)");
-    if (!recommended_service) recommended_service = "Seguridad web + SSL";
-  }
-  if (!lead.owner_email) {
-    score += 10;
-    signals.push("No se encontró email de contacto directo");
+  for (const rule of PAIN_RULES) {
+    const found = rule.find(lead);
+    if (!found.length) continue;
+    score += rule.points * found.length;
+    signals.push(...found);
+    if (!recommended_service && rule.service) recommended_service = rule.service;
   }
 
-  const oldTech = new Set(["adobe flash", "joomla", "drupal 7", "flash", "frontpage"]);
-  for (const tech of lead.tech_stack ?? []) {
-    if (oldTech.has(tech.toLowerCase())) {
-      score += 25;
-      signals.push(`Tecnología obsoleta: ${tech}`);
-      if (!recommended_service) recommended_service = "Rediseño web moderno";
-    }
-  }
-  if (lead.has_cms === false && lead.website) {
-    score += 15;
-    signals.push("Web sin sistema de gestión de contenido");
-    if (!recommended_service) recommended_service = "Migración a CMS moderno";
-  }
-  if (lead.rating !== undefined && lead.rating < 3.5 && (lead.reviews_count ?? 0) > 5) {
-    score += 20;
-    signals.push(`Reputación baja en Google (${lead.rating}/5)`);
-    if (!recommended_service) recommended_service = "Gestión de reputación digital";
-  }
-  if (lead.reviews_count !== undefined && lead.reviews_count < 10) {
-    score += 10;
-    signals.push("Poca presencia en reseñas online");
-    if (!recommended_service) recommended_service = "Marketing de reputación y reviews";
-  }
-  if (lead.social_profiles && !lead.social_profiles.facebook && !lead.social_profiles.instagram && !lead.social_profiles.linkedin) {
-    score += 10;
-    signals.push("Sin presencia en redes sociales detectada");
-    if (!recommended_service) recommended_service = "Gestión de redes sociales";
-  }
-  if (lead.website && !lead.owner_email) {
-    score += 5;
-    signals.push("Web existe pero es difícil contactar al dueño");
-  }
-  if (!recommended_service) recommended_service = "Auditoría digital gratuita";
-
+  // ponytail: el techo de señales suma 195, así que a partir de ~100 los puntos
+  // dejan de discriminar y todo lead muy dañado empata en 100. Repartir los
+  // pesos para que sumen 100 cambiaría el score de los leads ya guardados, así
+  // que se deja como está; tocarlo pide re-scorear la base entera.
   const boundedScore = Math.min(score, 100);
-  const priority: LeadPriority = boundedScore >= 70
-    ? "critical"
-    : boundedScore >= 50
-      ? "high"
-      : boundedScore >= 30
-        ? "medium"
-        : "low";
-  return { score: boundedScore, signals, recommended_service, priority };
+  return { score: boundedScore, signals, recommended_service: recommended_service || NO_SERVICE_MATCH, priority: painPriority(boundedScore) };
 }
 
 export function pageSpeedIssues(audit: AuditResult): string[] {
@@ -261,12 +314,20 @@ function recentAuditFromRow(row: Record<string, unknown>): AuditResult | null {
   return audit as AuditResult;
 }
 
-export async function enrichLeadById(leadId: string, force = false, workspaceId?: string): Promise<EnrichedLead> {
+// workspaceId es obligatorio a proposito: cuando era opcional, los callers lo
+// omitian sin que el compilador dijera nada y enriquecian leads de cualquier
+// subcuenta. Si hace falta un caller sin sesion, que resuelva el workspace del
+// lead antes de llamar, no que lo omita.
+export async function enrichLeadById(
+  leadId: string,
+  force = false,
+  workspaceId: string,
+): Promise<EnrichedLead> {
   if (!/^\d+$/.test(leadId)) throw new Error("Invalid lead id");
   const sql = getSql();
-  const rows = workspaceId
-    ? await sql`SELECT * FROM leads WHERE id = ${leadId} AND workspace_id = ${workspaceId} LIMIT 1`
-    : await sql`SELECT * FROM leads WHERE id = ${leadId} LIMIT 1`;
+  const rows = await sql`
+    SELECT * FROM leads WHERE id = ${leadId} AND workspace_id = ${workspaceId} LIMIT 1
+  `;
   const [row] = rows as Array<Record<string, unknown>>;
   if (!row) throw new Error("Lead not found");
 
@@ -279,6 +340,7 @@ export async function enrichLeadById(leadId: string, force = false, workspaceId?
     UPDATE leads
     SET enrichment_status = 'processing', enrichment_error = NULL, updated_at = NOW()
     WHERE id = ${leadId}
+      AND workspace_id = ${workspaceId}
       AND (enrichment_status <> 'processing' OR updated_at < NOW() - INTERVAL '10 minutes')
     RETURNING id
   `;
@@ -318,7 +380,7 @@ export async function enrichLeadById(leadId: string, force = false, workspaceId?
         enrichment_status = 'completed',
         enrichment_error = NULL,
         updated_at = NOW()
-      WHERE id = ${leadId}
+      WHERE id = ${leadId} AND workspace_id = ${workspaceId}
     `;
     return enriched;
   } catch (error) {
@@ -326,7 +388,7 @@ export async function enrichLeadById(leadId: string, force = false, workspaceId?
     await sql`
       UPDATE leads
       SET enrichment_status = 'failed', enrichment_error = ${message}, updated_at = NOW()
-      WHERE id = ${leadId}
+      WHERE id = ${leadId} AND workspace_id = ${workspaceId}
     `;
     throw error;
   }

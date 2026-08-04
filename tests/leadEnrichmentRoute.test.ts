@@ -5,9 +5,16 @@ const { sql, enrichLeadById } = vi.hoisted(() => ({
   enrichLeadById: vi.fn(),
 }));
 
+const WS = "11111111-1111-4111-8111-111111111111";
 vi.mock("@/auth", () => ({
   auth: vi.fn().mockResolvedValue({
-    user: { id: "00000000-0000-4000-8000-000000000001", email: "admin@example.com", approved: true, role: "admin" },
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "admin@example.com",
+      approved: true,
+      role: "admin",
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+    },
   }),
 }));
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
@@ -56,7 +63,9 @@ describe("POST /api/leads/enrich by task", () => {
 
     expect(response.status).toBe(200);
     expect(enrichLeadById).toHaveBeenCalledTimes(2);
-    expect(enrichLeadById).toHaveBeenNthCalledWith(1, "101", false);
+    // La subcuenta debe llegar al enriquecimiento: sin este argumento la ruta
+    // enriquecía leads de cualquier workspace.
+    expect(enrichLeadById).toHaveBeenNthCalledWith(1, "101", false, WS);
     expect(body.selection).toEqual({
       taskId,
       requested: 5,

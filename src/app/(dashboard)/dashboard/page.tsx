@@ -85,7 +85,7 @@ export default async function DashboardPage() {
       HAVING COUNT(*) > 5
       ORDER BY total DESC
       LIMIT 200`,
-    getOutreachReadiness(),
+    getOutreachReadiness(wsId),
   ]);
 
   return (

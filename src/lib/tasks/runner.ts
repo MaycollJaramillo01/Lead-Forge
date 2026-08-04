@@ -113,8 +113,16 @@ const DEDUP_WINDOW_DAYS = Math.max(0, Number(process.env.SCRAPE_DEDUP_DAYS ?? "3
  * descartarse — persistLead hace upsert con COALESCE, así que ese dato se
  * fusiona sobre el registro existente en lugar de crear un duplicado. Antes,
  * la ventana tiraba la versión con más información por llegar segunda.
+ *
+ * La ventana es POR SUBCUENTA. Sin el filtro de workspace, un negocio captado
+ * por una subcuenta desaparecía de las búsquedas de todas las demás durante la
+ * ventana entera, y esa subcuenta jamás llegaba a tenerlo: cada workspace es un
+ * inventario de leads independiente.
  */
-export async function excludeRecentlySeen(leads: PreparedLead[]): Promise<PreparedLead[]> {
+export async function excludeRecentlySeen(
+  leads: PreparedLead[],
+  workspaceId: string,
+): Promise<PreparedLead[]> {
   if (DEDUP_WINDOW_DAYS <= 0) return leads;
   const keys = [...new Set(leads.map((lead) => lead.dedupeKey).filter(Boolean))];
   if (!keys.length) return leads;
@@ -126,6 +134,7 @@ export async function excludeRecentlySeen(leads: PreparedLead[]): Promise<Prepar
       (NULLIF(email, '') IS NULL) AS stored_sin_email
     FROM leads
     WHERE dedupe_key = ANY(${keys}::text[])
+      AND workspace_id = ${workspaceId}
       AND last_seen_at >= NOW() - make_interval(days => ${DEDUP_WINDOW_DAYS})
   `) as Array<Record<string, unknown>>;
   const seen = new Map(rows.map((row) => [String(row.dedupe_key), row]));
@@ -218,6 +227,7 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
 async function auditDiscoveredLeads(
   leads: NormalizedLead[],
   requirePhone: boolean,
+  workspaceId: string,
 ): Promise<PreparedLead[]> {
   // El nicho son PyMEs: las cadenas nacionales (Home Depot, Walmart, etc.)
   // se descartan antes de gastar auditorías o cupo de PageSpeed en ellas.
@@ -231,7 +241,7 @@ async function auditDiscoveredLeads(
   });
   // Skip businesses already captured within the dedup window before spending
   // audits/quota on them; this is the "no repeats within a month" guarantee.
-  const ranked = await excludeRecentlySeen(dedupeAndRankLeads(preliminary));
+  const ranked = await excludeRecentlySeen(dedupeAndRankLeads(preliminary), workspaceId);
   const auditLimit = Math.max(0, Math.min(50, Number(process.env.LEAD_AUDIT_LIMIT ?? "20")));
   const websites = ranked
     .filter((lead) => lead.normalizedWebsite)
@@ -351,8 +361,11 @@ export async function ingestDiscoveredLeads(
   const sql = getSql();
   const wsRows = await sql`SELECT workspace_id FROM scrape_tasks WHERE id = ${taskId} LIMIT 1`;
   const workspaceId = (wsRows[0] as Record<string, unknown> | undefined)?.workspace_id as string | null | undefined;
-  const ranked = await auditDiscoveredLeads(leads, requirePhone);
-  for (const lead of ranked) await persistLead(taskId, lead, workspaceId ?? undefined);
+  // Fail-closed: sin subcuenta no se puede ni deduplicar ni guardar aislado, y
+  // seguir adelante mezclaria inventario entre clientes.
+  if (!workspaceId) throw new Error(`La tarea ${taskId} no tiene subcuenta asignada`);
+  const ranked = await auditDiscoveredLeads(leads, requirePhone, workspaceId);
+  for (const lead of ranked) await persistLead(taskId, lead, workspaceId);
   return ranked.length;
 }
 

@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { getOutreachReadiness } from "@/lib/outreach/readiness";
+import { getWorkspaceId } from "@/lib/security/session";
 import { EmailBatchButton } from "./email-batch-button";
 import { LaneReadinessPanel } from "./lane-readiness";
 import { SmartleadExportButton } from "./smartlead-export-button";
@@ -36,7 +38,9 @@ const exportCards = [
 ];
 
 export default async function ExportsPage() {
-  const readiness = await getOutreachReadiness();
+  const workspaceId = await getWorkspaceId();
+  if (!workspaceId) redirect("/login");
+  const readiness = await getOutreachReadiness(workspaceId);
   return (
     <div className="space-y-9">
       <header>

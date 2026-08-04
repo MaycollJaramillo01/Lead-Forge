@@ -11,6 +11,7 @@ import {
   countSmartleadReadyLeads,
   enrichSmartleadReadinessChunk,
   findSmartleadEnrichmentCandidates,
+  findSmartleadWorkspaces,
   SMARTLEAD_AUTO_ENRICH_BATCH_SIZE,
   SMARTLEAD_AUTO_ENRICH_CHUNK_SIZE,
   SMARTLEAD_AUTO_ENRICH_CRON,
@@ -31,67 +32,83 @@ export const runSmartleadSync = inngest.createFunction(
   ],
   async ({ event, step }) => {
     if (event.name !== "smartlead/sync.requested") {
-      const readyBefore = await step.run(
-        "count-smartlead-ready-inventory",
-        countSmartleadReadyLeads,
-      );
-      const requested = Math.min(
-        SMARTLEAD_AUTO_ENRICH_BATCH_SIZE,
-        Math.max(0, SMARTLEAD_READY_TARGET - readyBefore),
-      );
+      // El abastecimiento corre por subcuenta: el inventario de una no puede
+      // contar para la meta de otra, ni gastarle enriquecimiento.
+      const workspaces = await step.run("select-smartlead-workspaces", findSmartleadWorkspaces);
+      const perWorkspace = [];
 
-      if (requested === 0) {
-        return {
-          mode: "automatic-enrichment",
-          target: SMARTLEAD_READY_TARGET,
+      for (const workspace of workspaces) {
+        const readyBefore = await step.run(
+          `count-ready-${workspace.id}`,
+          () => countSmartleadReadyLeads(workspace.id),
+        );
+        const requested = Math.min(
+          SMARTLEAD_AUTO_ENRICH_BATCH_SIZE,
+          Math.max(0, SMARTLEAD_READY_TARGET - readyBefore),
+        );
+
+        if (requested === 0) {
+          perWorkspace.push({
+            workspaceId: workspace.id,
+            workspace: workspace.name,
+            readyBefore,
+            readyAfter: readyBefore,
+            selected: 0,
+            processed: 0,
+            failed: 0,
+            errors: [],
+          });
+          continue;
+        }
+
+        const candidateIds = await step.run(
+          `select-candidates-${workspace.id}`,
+          () => findSmartleadEnrichmentCandidates(requested, workspace.id),
+        );
+        let processed = 0;
+        let failed = 0;
+        const errors: Array<{ id: string; error: string }> = [];
+
+        for (
+          let index = 0;
+          index < candidateIds.length;
+          index += SMARTLEAD_AUTO_ENRICH_CHUNK_SIZE
+        ) {
+          const chunk = candidateIds.slice(
+            index,
+            index + SMARTLEAD_AUTO_ENRICH_CHUNK_SIZE,
+          );
+          const result = await step.run(
+            `auto-enrich-${workspace.id}-${index}-${chunk[0]}`,
+            () => enrichSmartleadReadinessChunk(chunk, workspace.id),
+          );
+          processed += result.processed;
+          failed += result.failed;
+          errors.push(...result.errors);
+        }
+
+        const readyAfter = await step.run(
+          `count-ready-after-${workspace.id}`,
+          () => countSmartleadReadyLeads(workspace.id),
+        );
+        perWorkspace.push({
+          workspaceId: workspace.id,
+          workspace: workspace.name,
           readyBefore,
-          readyAfter: readyBefore,
-          selected: 0,
-          processed: 0,
-          failed: 0,
-          errors: [],
-        };
+          readyAfter,
+          selected: candidateIds.length,
+          processed,
+          failed,
+          errors,
+        });
       }
 
-      const candidateIds = await step.run(
-        "select-smartlead-enrichment-candidates",
-        () => findSmartleadEnrichmentCandidates(requested),
-      );
-      let processed = 0;
-      let failed = 0;
-      const errors: Array<{ id: string; error: string }> = [];
-
-      for (
-        let index = 0;
-        index < candidateIds.length;
-        index += SMARTLEAD_AUTO_ENRICH_CHUNK_SIZE
-      ) {
-        const chunk = candidateIds.slice(
-          index,
-          index + SMARTLEAD_AUTO_ENRICH_CHUNK_SIZE,
-        );
-        const result = await step.run(
-          `auto-enrich-smartlead-${index}-${chunk[0]}`,
-          () => enrichSmartleadReadinessChunk(chunk),
-        );
-        processed += result.processed;
-        failed += result.failed;
-        errors.push(...result.errors);
-      }
-
-      const readyAfter = await step.run(
-        "count-smartlead-ready-inventory-after",
-        countSmartleadReadyLeads,
-      );
       const summary = {
         mode: "automatic-enrichment",
         target: SMARTLEAD_READY_TARGET,
-        readyBefore,
-        readyAfter,
-        selected: candidateIds.length,
-        processed,
-        failed,
-        errors,
+        workspaces: perWorkspace,
+        processed: perWorkspace.reduce((total, w) => total + w.processed, 0),
+        failed: perWorkspace.reduce((total, w) => total + w.failed, 0),
       };
       console.info("[smartlead-readiness] automatic replenishment finished", summary);
       return summary;
