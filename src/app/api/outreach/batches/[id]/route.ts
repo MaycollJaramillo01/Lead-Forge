@@ -19,6 +19,8 @@ export async function POST(
   if (!isAdminSession(session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {
     return NextResponse.json({ error: "invalid batch id" }, { status: 400 });
@@ -40,8 +42,9 @@ export async function POST(
             outreach_batch_id = NULL,
             outreach_reserved_at = NULL,
             updated_at = NOW()
-        WHERE outreach_batch_id = ${id}
+WHERE outreach_batch_id = ${id}
           AND outreach_status = 'reserved'
+          AND workspace_id = ${workspaceId}
         RETURNING id
       `
     : await sql`
@@ -51,6 +54,7 @@ export async function POST(
             updated_at = NOW()
         WHERE outreach_batch_id = ${id}
           AND outreach_status = 'reserved'
+          AND workspace_id = ${workspaceId}
         RETURNING id
       `;
   await recordSecurityEvent({

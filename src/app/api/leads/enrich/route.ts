@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { enrichLeadById, type EnrichedLead } from "@/lib/lead-enrichment";
-import { requireApprovedSession } from "@/lib/security/session";
+import { requireApprovedSession, getWorkspaceId } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -26,8 +26,8 @@ const taskBodySchema = z.object({
 const bodySchema = z.union([leadBodySchema, taskBodySchema]);
 
 export async function POST(request: Request) {
-  const session = await requireApprovedSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = await getWorkspaceId();
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const leadId = new URL(request.url).searchParams.get("leadId");
   let leadIds: string[];
@@ -52,6 +52,7 @@ export async function POST(request: Request) {
         FROM task_leads tl
         JOIN leads l ON l.id = tl.lead_id
         WHERE tl.task_id = ${parsed.data.taskId}
+          AND l.workspace_id = ${workspaceId}
           AND l.opportunity_score BETWEEN ${parsed.data.minOpportunityScore} AND 100
         ORDER BY
           CASE WHEN NULLIF(l.website, '') IS NOT NULL THEN 0 ELSE 1 END,
