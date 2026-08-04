@@ -48,7 +48,7 @@ export function ContactActions({
 
   return (
     <div className="mt-6 grid gap-3 border-t border-border pt-5 sm:grid-cols-2">
-      <div className="rounded-[0.9rem] bg-muted/45 p-4">
+      <div className="card-sunken p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Mail className="h-4 w-4 text-primary" /> Correo público
         </div>
@@ -68,7 +68,7 @@ export function ContactActions({
             type="button"
             onClick={findEmail}
             disabled={loading || !website}
-            className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-[0.65rem] bg-foreground px-3 text-xs font-semibold text-white hover:bg-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="btn-primary mt-3"
           >
             <Search className="h-3.5 w-3.5" />
             {loading ? "Revisando sitio…" : "Buscar correo publicado"}
@@ -78,7 +78,7 @@ export function ContactActions({
         {message && <p className="mt-3 text-xs leading-5 text-muted-foreground">{message}</p>}
       </div>
 
-      <div className="rounded-[0.9rem] bg-muted/45 p-4">
+      <div className="card-sunken p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <MessageCircle className="h-4 w-4 text-primary" /> WhatsApp
         </div>
@@ -88,14 +88,14 @@ export function ContactActions({
               href={whatsapp.waMeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-[0.65rem] bg-[#1f8f5f] px-3 text-xs font-semibold text-white hover:bg-[#18734c]"
+              className="btn mt-3 bg-success text-white hover:bg-success/90"
             >
               Abrir wa.me <ExternalLink className="h-3.5 w-3.5" />
             </a>
             <p className="mt-2 font-mono text-xs text-muted-foreground">{whatsapp.e164}</p>
           </>
         ) : (
-          <p className="mt-3 text-xs font-semibold text-amber-700">Formato telefónico inválido</p>
+          <p className="mt-3 text-xs font-semibold text-warning-foreground">Formato telefónico inválido</p>
         )}
         <p className="mt-3 text-xs leading-5 text-muted-foreground">{whatsapp.registrationReason}</p>
       </div>

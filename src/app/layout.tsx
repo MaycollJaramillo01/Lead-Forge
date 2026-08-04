@@ -1,9 +1,34 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
+
+const sans = Inter({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-sans",
+});
+
+const display = Space_Grotesk({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-display",
+});
+
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-mono",
+});
 
 export const metadata: Metadata = {
   title: { default: "LeadForge", template: "%s · LeadForge" },
   description: "Inteligencia de campo para encontrar y priorizar pequeñas empresas locales.",
+  applicationName: "LeadForge",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0D1221",
+  colorScheme: "light",
 };
 
 export default function RootLayout({
@@ -12,8 +37,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es">
-      <body suppressHydrationWarning>
+    <html lang="es" className={`${sans.variable} ${display.variable} ${mono.variable}`}>
+      <body className="font-sans antialiased" suppressHydrationWarning>
         <a href="#main-content" className="skip-link">Saltar al contenido</a>
         {children}
       </body>

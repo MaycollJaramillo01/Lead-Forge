@@ -114,11 +114,11 @@ export default async function StatsPage() {
   const maxDayLeads = Math.max(DAILY_GOAL, ...dailyLeads.map((r) => r.leads), 1);
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <header>
-        <p className="text-xs font-semibold tracking-[0.12em] text-primary">ESTADÍSTICAS — SOLO TÚ</p>
-        <h1 className="mt-3 font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Camino a 2,000 leads/día.</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Progreso real de captura, salud del pipeline y sincronización a Smartlead. Solo tu cuenta ve este panel.</p>
+        <p className="eyebrow">Estadísticas — solo tú</p>
+        <h1 className="page-title mt-2">Camino a 2,000 leads/día.</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Progreso real de captura, salud del pipeline y sincronización a Smartlead. Solo tu cuenta ve este panel.</p>
       </header>
 
       <section className="grid gap-3 sm:grid-cols-4">
@@ -138,7 +138,7 @@ export default async function StatsPage() {
               return (
                 <div key={dayKey} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${dayKey}: ${row.leads} leads`}>
                   <div
-                    className={`w-full rounded-t-[0.3rem] ${metGoal ? "bg-primary" : "bg-[#c7d9b5]"}`}
+                    className={`w-full rounded-t-sm ${metGoal ? "bg-primary" : "bg-accent/45"}`}
                     style={{ height: `${heightPct}%` }}
                   />
                 </div>
@@ -158,7 +158,7 @@ export default async function StatsPage() {
             {taskStatus.length === 0 && <p className="py-4 text-muted-foreground">Sin actividad en 7 días.</p>}
             {taskStatus.map((row) => (
               <div key={row.status} className="flex items-center justify-between py-2.5">
-                <span className={`font-medium ${row.status === "error" ? "text-red-700" : ""}`}>{row.status}</span>
+                <span className={`font-medium ${row.status === "error" ? "text-danger" : ""}`}>{row.status}</span>
                 <span className="font-mono text-muted-foreground">{row.c}</span>
               </div>
             ))}
@@ -191,8 +191,8 @@ export default async function StatsPage() {
 
 function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
-      <div className="mb-4"><h2 className="font-display text-xl font-semibold tracking-[-0.025em]">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
+    <section className="card p-5 sm:p-6">
+      <div className="mb-4"><h2 className="section-title">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
       {children}
     </section>
   );
@@ -212,15 +212,15 @@ function Stat({
   danger?: boolean;
 }) {
   return (
-    <article className="rounded-[1rem] border border-border bg-white/[0.74] p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-          <p className={`mt-2 font-mono text-3xl font-semibold tabular-nums ${danger ? "text-red-700" : ""}`}>{value}</p>
-          {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
-        </div>
-        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-[0.7rem] ${danger ? "bg-red-50 text-red-700" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span>
+    <article className="card flex items-center justify-between gap-3 p-4">
+      <div>
+        <p className="eyebrow-muted">{label}</p>
+        <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}</p>
+        {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
       </div>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
+        <Icon className="h-4 w-4" strokeWidth={1.8} />
+      </span>
     </article>
   );
 }

@@ -67,25 +67,25 @@ export function CampaignForm({ country }: { country: SearchCountry }) {
 
   return (
     <form onSubmit={onSubmit} className="text-sm">
-      <div className="mb-7 max-w-2xl">
-        <p className="text-xs font-semibold tracking-[0.1em] text-primary">BÚSQUEDA GENERAL</p>
-        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Explora cualquier nicho por ubicación.</h2>
-        <p className="mt-3 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, {country === "GB" ? "región o código postal" : "estado o ZIP"}.</p>
+      <div className="mb-6 max-w-2xl">
+        <p className="eyebrow">Búsqueda general</p>
+        <h2 className="mt-2 font-display text-2xl tracking-[-0.025em]">Explora cualquier nicho por ubicación.</h2>
+        <p className="mt-2 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, {country === "GB" ? "región o código postal" : "estado o ZIP"}.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <label className="sm:col-span-2 lg:col-span-1"><span className="mb-2 block text-xs font-semibold text-muted-foreground">Industria</span><select name="industry" required className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none">
+        <label className="sm:col-span-2 lg:col-span-1"><span className="label">Industria</span><select name="industry" required className="input">
             {INDUSTRIES.map((i) => <option key={i.slug} value={i.slug}>{i.name}</option>)}
         </select></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input name="city" placeholder={country === "GB" ? "London" : "Dallas"} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Región" : "Estado"}</span><input name="state" placeholder={country === "GB" ? "Greater London" : "TX"} maxLength={country === "GB" ? 100 : 2} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Código postal" : "ZIP"}</span><input name="zip" placeholder={country === "GB" ? "SW1A 1AA" : "75201"} className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 uppercase focus:border-primary focus:outline-none" /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Radio</span><input name="radiusKm" placeholder="10 km" inputMode="numeric" className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none" /></label>
+        <label><span className="label">Ciudad</span><input name="city" placeholder={country === "GB" ? "London" : "Dallas"} className="input" /></label>
+        <label><span className="label">{country === "GB" ? "Región" : "Estado"}</span><input name="state" placeholder={country === "GB" ? "Greater London" : "TX"} maxLength={country === "GB" ? 100 : 2} className="input" /></label>
+        <label><span className="label">{country === "GB" ? "Código postal" : "ZIP"}</span><input name="zip" placeholder={country === "GB" ? "SW1A 1AA" : "75201"} className="input uppercase" /></label>
+        <label><span className="label">Radio</span><input name="radiusKm" placeholder="10 km" inputMode="numeric" className="input" /></label>
       </div>
 
-      {error && <p role="alert" className="mt-4 rounded-[0.7rem] bg-red-50 px-3 py-2 text-red-700">{error}</p>}
+      {error && <p role="alert" className="alert-danger mt-4">{error}</p>}
       {success && (
-        <p className="mt-4 rounded-[0.7rem] bg-[#edf4e5] px-3 py-2 text-[#31543f]">
+        <p className="alert-success mt-4">
           {success.status === "completed"
             ? `${success.leadsCount} oportunidades priorizadas`
             : success.status === "running" ? "Analizando y priorizando negocios…" : "Búsqueda en cola…"}
@@ -94,7 +94,7 @@ export function CampaignForm({ country }: { country: SearchCountry }) {
       )}
       <button
         disabled={submitting}
-        className="mt-6 min-h-12 rounded-[0.75rem] bg-foreground px-5 font-semibold text-white hover:-translate-y-0.5 hover:bg-primary active:translate-y-0 disabled:opacity-50"
+        className="btn-primary mt-6"
       >
         {submitting ? "Encolando búsqueda…" : "Crear búsqueda"}
       </button>

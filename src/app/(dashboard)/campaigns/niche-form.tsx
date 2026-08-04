@@ -74,24 +74,24 @@ export function NicheForm({ country }: { country: SearchCountry }) {
   return (
     <div>
       <div className="max-w-2xl">
-        <p className="text-xs font-semibold tracking-[0.1em] text-primary">LOTES RÁPIDOS</p>
-        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Cuatro nichos, una ubicación.</h2>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">Ejecuta búsquedas persistentes con OpenStreetMap y priorización comercial.</p>
+        <p className="eyebrow">Lotes rápidos</p>
+        <h2 className="mt-2 font-display text-2xl tracking-[-0.025em]">Cuatro nichos, una ubicación.</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">Ejecuta búsquedas persistentes con OpenStreetMap y priorización comercial.</p>
       </div>
 
-      <div className="mt-7 grid max-w-xl grid-cols-[1fr_6rem] gap-3 text-sm">
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">Ciudad</span><input
+      <div className="mt-6 grid max-w-xl grid-cols-[1fr_7rem] gap-3 text-sm">
+        <label><span className="label">Ciudad</span><input
           value={city}
           onChange={(e) => setCity(e.target.value)}
           placeholder={country === "GB" ? "London" : "Dallas"}
-          className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none"
+          className="input"
         /></label>
-        <label><span className="mb-2 block text-xs font-semibold text-muted-foreground">{country === "GB" ? "Región" : "Estado"}</span><input
+        <label><span className="label">{country === "GB" ? "Región" : "Estado"}</span><input
           value={state}
           onChange={(e) => setState(country === "US" ? e.target.value.toUpperCase() : e.target.value)}
           placeholder={country === "GB" ? "Greater London" : "TX"}
           maxLength={country === "GB" ? 100 : 2}
-          className="h-12 w-full rounded-[0.75rem] border border-border bg-white px-3 focus:border-primary focus:outline-none"
+          className="input"
         /></label>
       </div>
 
@@ -102,24 +102,19 @@ export function NicheForm({ country }: { country: SearchCountry }) {
           const isDone = r?.status === "done";
           const isError = r?.status === "error";
           return (
-            <div key={n.slug} className="flex min-h-28 flex-col items-start justify-between gap-3 rounded-[1rem] border border-border bg-white p-4 text-sm">
+            <div key={n.slug} className="card flex min-h-24 flex-col items-start justify-between gap-3 p-4 text-sm">
               <button type="button" onClick={() => launchNiche(n.slug)} disabled={isRunning || !hasLocation} className="w-full text-left disabled:opacity-40">
-                <span className="font-display text-lg font-semibold tracking-[-0.025em]">{n.label}</span>
+                <span className="font-display text-base tracking-[-0.02em]">{n.label}</span>
               </button>
               {isRunning && (
                 <span className="text-xs text-muted-foreground">{r?.status === "queued" ? "En cola…" : "Analizando…"}</span>
               )}
               {isDone && (
-                <a
-                  href={`/leads?task=${r.taskId}`}
-                  className="text-xs font-semibold text-primary hover:underline"
-                >
+                <a href={`/leads?task=${r.taskId}`} className="text-xs font-semibold text-primary hover:underline">
                   {r.count} leads encontrados
                 </a>
               )}
-              {isError && (
-                <span className="text-xs text-red-500">Error al ejecutar</span>
-              )}
+              {isError && <span className="text-xs text-danger">Error al ejecutar</span>}
             </div>
           );
         })}
@@ -134,7 +129,7 @@ export function NicheForm({ country }: { country: SearchCountry }) {
       <button
         onClick={launchAll}
         disabled={anyRunning || !hasLocation}
-        className="mt-5 min-h-12 rounded-[0.75rem] bg-foreground px-5 text-sm font-semibold text-white hover:-translate-y-0.5 hover:bg-primary disabled:opacity-40"
+        className="btn-primary mt-5"
       >
         {anyRunning ? "Ejecutando lote…" : "Lanzar los cuatro nichos"}
       </button>

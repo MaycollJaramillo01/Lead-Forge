@@ -28,25 +28,25 @@ export function CampaignWorkspace({
   const [country, setCountry] = useState<SearchCountry>("US");
 
   return (
-    <section className="overflow-hidden rounded-[1.6rem] border border-border bg-white/75 shadow-[0_30px_80px_-60px_rgba(34,49,40,0.5)] backdrop-blur-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2 text-sm font-semibold"><Globe2 className="h-4 w-4 text-primary" /><span>País de búsqueda</span></div>
-        <div className="inline-flex rounded-[0.85rem] border border-border bg-white p-1" role="radiogroup" aria-label="País de búsqueda">
+    <section className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-sunken/50 px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2 text-sm font-medium"><Globe2 className="h-4 w-4 text-primary" strokeWidth={1.8} /><span>País de búsqueda</span></div>
+        <div className="inline-flex rounded-lg border border-border bg-surface p-1" role="radiogroup" aria-label="País de búsqueda">
           {([{ id: "US", label: "USA" }, { id: "GB", label: "Reino Unido" }] as const).map((option) => (
-            <button key={option.id} type="button" role="radio" aria-checked={country === option.id} onClick={() => setCountry(option.id)} className={`min-h-11 rounded-[0.65rem] px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${country === option.id ? "bg-foreground text-white shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{option.label}</button>
+            <button key={option.id} type="button" role="radio" aria-checked={country === option.id} onClick={() => setCountry(option.id)} className={`min-h-8 rounded-md px-3.5 text-sm font-medium transition-colors duration-fast ${country === option.id ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}>{option.label}</button>
           ))}
         </div>
       </div>
-      <div className="no-scrollbar overflow-x-auto border-b border-border px-3 pt-3 sm:px-5">
+      <div className="no-scrollbar overflow-x-auto border-b border-border px-3 sm:px-5">
         <div className="flex min-w-max gap-1" role="tablist" aria-label="Tipos de búsqueda">
           {TABS.map((tab) => (
-            <button key={tab.id} type="button" role="tab" aria-selected={active === tab.id} onClick={() => setActive(tab.id)} className={`min-h-11 rounded-t-[0.8rem] border-b-2 px-4 text-sm font-semibold ${active === tab.id ? "border-primary bg-muted/[0.65] text-foreground" : "border-transparent text-muted-foreground hover:bg-muted/40 hover:text-foreground"}`}>
+            <button key={tab.id} type="button" role="tab" aria-selected={active === tab.id} onClick={() => setActive(tab.id)} className={`min-h-11 border-b-2 px-3.5 text-sm font-medium transition-colors duration-fast ${active === tab.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {tab.label}
             </button>
           ))}
         </div>
       </div>
-      <div className="p-5 sm:p-7 lg:p-9">
+      <div className="p-5 sm:p-6 lg:p-8">
         {active === "construction" && <DailyNicheSearch key={country} country={country} />}
         {active === "google" && (country === "US" ? <GooglePlacesSearch markets={marketRecommendations} /> : <UnitedKingdomSearch />)}
         {active === "general" && <CampaignForm key={country} country={country} />}

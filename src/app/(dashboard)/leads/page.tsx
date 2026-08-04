@@ -155,10 +155,18 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const detailQuery = task ? `?task=${encodeURIComponent(task)}` : "";
 
   return (
-    <div className="space-y-7">
-      <header className="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
-        <div><p className="text-xs font-semibold tracking-[0.12em] text-primary">INTELIGENCIA DE OPORTUNIDADES</p><h1 className="mt-3 font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Dolor digital, a primera vista.</h1><p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Prioriza negocios por señales verificables, enriquece contactos en lote y enfoca tu equipo donde existe una necesidad concreta.</p></div>
-        <a href={`/api/leads/export?${exportParams}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[0.75rem] border border-border bg-white px-4 text-sm font-semibold hover:-translate-y-0.5 hover:border-primary/40"><Download className="h-4 w-4" /> Exportar CSV</a>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow">Inteligencia de oportunidades</p>
+          <h1 className="page-title mt-2">Dolor digital, a primera vista.</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Prioriza negocios por señales verificables, enriquece contactos en lote y enfoca tu equipo donde existe una necesidad concreta.
+          </p>
+        </div>
+        <a href={`/api/leads/export?${exportParams}`} className="btn-secondary">
+          <Download className="h-4 w-4" strokeWidth={1.8} /> Exportar CSV
+        </a>
       </header>
 
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Resumen de leads">
@@ -167,43 +175,93 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <StatCard icon={TriangleAlert} label="Críticos" value={Number(stats.critical ?? 0)} danger />
       </section>
 
-      <details open className="group rounded-[1.2rem] border border-border bg-white/[0.72] p-4 sm:p-5">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold"><span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" /> Filtros avanzados</span><span className="text-xs text-muted-foreground group-open:hidden">Mostrar</span></summary>
-        <form className="mt-4 grid gap-4" method="get">
+      <details open className="card group p-4 sm:p-5">
+        <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">
+          <span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" strokeWidth={1.8} /> Filtros avanzados</span>
+          <span className="text-xs font-normal text-muted-foreground group-open:hidden">Mostrar</span>
+        </summary>
+        <form className="mt-5 grid gap-5" method="get">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Categoría"><select name="category" defaultValue={category ?? ""} className="filter-control"><option value="">Todas</option>{categories.map((item) => <option key={String(item.category)} value={String(item.category)}>{String(item.category)}</option>)}</select></Field>
             <Field label="Ubicación"><input name="location" defaultValue={location} placeholder="Ciudad, estado o ZIP" className="filter-control" /></Field>
             <Field label="Sitio web"><select name="hasWebsite" defaultValue={one(sp.hasWebsite) ?? ""} className="filter-control"><option value="">Cualquiera</option><option value="true">Tiene web</option><option value="false">Sin web</option></select></Field>
             <Field label="SSL"><select name="hasSsl" defaultValue={one(sp.hasSsl) ?? ""} className="filter-control"><option value="">Cualquiera</option><option value="true">SSL activo</option><option value="false">Sin SSL</option></select></Field>
-            <Field label="Pain score mínimo"><input type="range" name="minPainScore" min="0" max="100" step="10" defaultValue={minPainScore} className="h-11 w-full accent-[hsl(var(--primary))]" /><span className="text-xs text-muted-foreground">Seleccionado: {minPainScore}/100</span></Field>
+            <Field label={`Pain score mínimo · ${minPainScore}`}><input type="range" name="minPainScore" min="0" max="100" step="10" defaultValue={minPainScore} className="h-10 w-full" /></Field>
             <Field label="Velocidad web"><select name="maxPageSpeed" defaultValue={maxPageSpeed ?? ""} className="filter-control"><option value="">Cualquier velocidad</option><option value="70">Lenta · 70 o menos</option><option value="50">Muy lenta · 50 o menos</option></select></Field>
             <Field label="Servicio recomendado"><select name="service" defaultValue={service ?? ""} className="filter-control"><option value="">Todos</option>{services.map((item) => <option key={String(item.recommended_service)} value={String(item.recommended_service)}>{String(item.recommended_service)}</option>)}</select></Field>
             <Field label="Canal listo"><select name="channel" defaultValue={channel} className="filter-control"><option value="all">Todos</option><option value="email">Solo email</option><option value="call">Solo llamada</option><option value="both">Ambos canales</option><option value="none">Sin canal listo</option></select></Field>
             <Field label="Búsqueda de origen"><select name="task" defaultValue={task ?? ""} className="filter-control"><option value="">Todas</option>{tasks.map((item) => <option key={String(item.id)} value={String(item.id)}>{String(item.keyword)} — {String(item.location)}</option>)}</select></Field>
           </div>
-          <fieldset><legend className="text-xs font-semibold text-muted-foreground">Prioridad</legend><div className="mt-2 flex flex-wrap gap-2">{(["critical", "high", "medium", "low"] as LeadPriority[]).map((priority) => <label key={priority} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[0.65rem] border border-border bg-background/60 px-3 text-sm"><input type="checkbox" name="priority" value={priority} defaultChecked={priorities.includes(priority)} className="h-4 w-4 accent-[hsl(var(--primary))]" /> {priority === "critical" ? "Crítica" : priority === "high" ? "Alta" : priority === "medium" ? "Media" : "Baja"}</label>)}</div></fieldset>
-          <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
+          <fieldset>
+            <legend className="label">Prioridad</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {(["critical", "high", "medium", "low"] as LeadPriority[]).map((priority) => (
+                <label key={priority} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3 text-sm hover:border-border-strong">
+                  <input type="checkbox" name="priority" value={priority} defaultChecked={priorities.includes(priority)} className="h-4 w-4" />
+                  {priority === "critical" ? "Crítica" : priority === "high" ? "Alta" : priority === "medium" ? "Media" : "Baja"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap items-end gap-3 border-t border-border pt-5">
             <Field label="Ordenar por"><select name="sort" defaultValue={sort} className="filter-control min-w-44"><option value="pain_score">Pain score</option><option value="rating">Rating</option><option value="reviews_count">Reseñas</option><option value="created_at">Fecha</option></select></Field>
-            <select name="direction" defaultValue={one(sp.direction) ?? "desc"} aria-label="Dirección de orden" className="filter-control"><option value="desc">Mayor primero</option><option value="asc">Menor primero</option></select>
-            <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[0.7rem] bg-foreground px-5 text-sm font-semibold text-white hover:bg-primary"><Search className="h-4 w-4" /> Aplicar filtros</button>
-            {hasFilters && <Link href="/leads" className="inline-flex min-h-11 items-center justify-center px-3 text-sm font-semibold text-muted-foreground hover:text-foreground">Limpiar</Link>}
+            <select name="direction" defaultValue={one(sp.direction) ?? "desc"} aria-label="Dirección de orden" className="filter-control w-auto"><option value="desc">Mayor primero</option><option value="asc">Menor primero</option></select>
+            <button className="btn-primary"><Search className="h-4 w-4" strokeWidth={1.8} /> Aplicar filtros</button>
+            {hasFilters && <Link href="/leads" className="btn-ghost">Limpiar</Link>}
           </div>
         </form>
       </details>
 
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground"><strong className="font-mono text-xl text-foreground">{total}</strong> resultados · página {page} de {totalPages}</p><div className="inline-flex rounded-[0.7rem] border border-border bg-white p-1"><Link href={queryHref(sp, { view: "table", page: "1" })} aria-label="Vista de tabla" aria-current={view === "table" ? "true" : undefined} className={`grid h-10 w-10 place-items-center rounded-[0.5rem] ${view === "table" ? "bg-foreground text-white" : "text-muted-foreground"}`}><List className="h-4 w-4" /></Link><Link href={queryHref(sp, { view: "grid", page: "1" })} aria-label="Vista de tarjetas" aria-current={view === "grid" ? "true" : undefined} className={`grid h-10 w-10 place-items-center rounded-[0.5rem] ${view === "grid" ? "bg-foreground text-white" : "text-muted-foreground"}`}><Grid2X2 className="h-4 w-4" /></Link></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          <strong className="font-mono text-base text-foreground">{total}</strong> resultados · página {page} de {totalPages}
+        </p>
+        <div className="inline-flex rounded-lg border border-border bg-surface p-1">
+          <Link href={queryHref(sp, { view: "table", page: "1" })} aria-label="Vista de tabla" aria-current={view === "table" ? "true" : undefined} className={`grid h-8 w-8 place-items-center rounded-md ${view === "table" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}><List className="h-4 w-4" /></Link>
+          <Link href={queryHref(sp, { view: "grid", page: "1" })} aria-label="Vista de tarjetas" aria-current={view === "grid" ? "true" : undefined} className={`grid h-8 w-8 place-items-center rounded-md ${view === "grid" ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}><Grid2X2 className="h-4 w-4" /></Link>
+        </div>
+      </div>
 
-      {leads.length ? <LeadListClient initialLeads={leads} detailQuery={detailQuery} view={view} /> : <section className="grid min-h-64 place-items-center rounded-[1.2rem] border border-dashed border-border bg-white/[0.45] px-6 text-center"><div><p className="font-display text-xl font-semibold">No hay leads con estos filtros.</p><p className="mt-2 text-sm text-muted-foreground">Amplía el rango o inicia una búsqueda nueva.</p><Link href="/campaigns" className="mt-5 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">Nueva búsqueda <ArrowRight className="h-4 w-4" /></Link></div></section>}
+      {leads.length ? (
+        <LeadListClient initialLeads={leads} detailQuery={detailQuery} view={view} />
+      ) : (
+        <section className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-border bg-surface/60 px-6 text-center">
+          <div>
+            <p className="section-title">No hay leads con estos filtros.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Amplía el rango o inicia una búsqueda nueva.</p>
+            <Link href="/campaigns" className="btn-primary mt-5">Nueva búsqueda <ArrowRight className="h-4 w-4" /></Link>
+          </div>
+        </section>
+      )}
 
-      {totalPages > 1 && <nav aria-label="Paginación" className="flex items-center justify-center gap-3">{page > 1 ? <Link href={queryHref(sp, { page: String(page - 1) })} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold"><ArrowLeft className="h-4 w-4" /> Anterior</Link> : <span />}{page < totalPages && <Link href={queryHref(sp, { page: String(page + 1) })} className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold">Siguiente <ArrowRight className="h-4 w-4" /></Link>}</nav>}
+      {totalPages > 1 && (
+        <nav aria-label="Paginación" className="flex items-center justify-center gap-3">
+          {page > 1 ? (
+            <Link href={queryHref(sp, { page: String(page - 1) })} className="btn-secondary"><ArrowLeft className="h-4 w-4" /> Anterior</Link>
+          ) : <span />}
+          {page < totalPages && (
+            <Link href={queryHref(sp, { page: String(page + 1) })} className="btn-secondary">Siguiente <ArrowRight className="h-4 w-4" /></Link>
+          )}
+        </nav>
+      )}
     </div>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="grid gap-1.5 text-xs font-semibold text-muted-foreground">{label}{children}</label>;
+  return <label className="block"><span className="label">{label}</span>{children}</label>;
 }
 
 function StatCard({ icon: Icon, label, value, suffix = "", danger = false }: { icon: typeof UsersRound; label: string; value: number; suffix?: string; danger?: boolean }) {
-  return <article className="rounded-[1rem] border border-border bg-white/[0.74] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold text-muted-foreground">{label}</p><p className={`mt-2 font-mono text-3xl font-semibold tabular-nums ${danger ? "text-red-700" : ""}`}>{value}{suffix}</p></div><span className={`grid h-11 w-11 place-items-center rounded-[0.7rem] ${danger ? "bg-red-50 text-red-700" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span></div></article>;
+  return (
+    <article className="card flex items-center justify-between gap-3 p-4">
+      <div>
+        <p className="eyebrow-muted">{label}</p>
+        <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}{suffix}</p>
+      </div>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
+        <Icon className="h-4 w-4" strokeWidth={1.8} />
+      </span>
+    </article>
+  );
 }

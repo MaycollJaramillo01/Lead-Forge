@@ -98,13 +98,13 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("es", {
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("es", { weekday: "short" });
 
 const STATUS_DETAILS: Record<SmartleadRun["status"], { label: string; className: string }> = {
-  queued: { label: "En cola", className: "bg-amber-300/12 text-amber-200" },
-  enriching: { label: "Enriqueciendo", className: "bg-sky-300/12 text-sky-200" },
-  sending: { label: "Enviando", className: "bg-violet-300/12 text-violet-200" },
-  completed: { label: "Completado", className: "bg-[#b8d49d]/15 text-[#dce9c9]" },
-  partial: { label: "Parcial", className: "bg-orange-300/12 text-orange-200" },
-  failed: { label: "Falló", className: "bg-red-300/12 text-red-200" },
-  untracked: { label: "Sin telemetría", className: "bg-white/8 text-white/50" },
+  queued: { label: "En cola", className: "bg-warning/15 text-warning" },
+  enriching: { label: "Enriqueciendo", className: "bg-accent/15 text-accent" },
+  sending: { label: "Enviando", className: "bg-primary/25 text-ink-foreground" },
+  completed: { label: "Completado", className: "bg-success/20 text-success" },
+  partial: { label: "Parcial", className: "bg-warning/15 text-warning" },
+  failed: { label: "Falló", className: "bg-danger/25 text-danger-soft" },
+  untracked: { label: "Sin telemetría", className: "bg-white/[0.08] text-ink-muted" },
 };
 
 function formatNumber(value: number) {
@@ -136,10 +136,10 @@ function ActivityChart({ data }: { data: SmartleadDashboard["chart"] }) {
 
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.68rem] text-white/48">
-        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-[#b8d49d]" /> Enriquecidos</span>
+      <div className="mb-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-2xs text-ink-muted">
+        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-accent" /> Enriquecidos</span>
         <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-white/75" /> Enviados</span>
-        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-orange-300" /> Fallidos</span>
+        <span className="flex items-center gap-2"><i className="h-2 w-2 rounded-full bg-warning" /> Fallidos</span>
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
@@ -167,14 +167,14 @@ function ActivityChart({ data }: { data: SmartleadDashboard["chart"] }) {
             .replace(".", "");
           return (
             <g key={point.day}>
-              <rect x={x} y={chartBottom - enrichedHeight} width={barWidth} height={enrichedHeight} rx="4" fill="#b8d49d" />
+              <rect x={x} y={chartBottom - enrichedHeight} width={barWidth} height={enrichedHeight} rx="4" fill="hsl(var(--accent))" />
               <rect x={x + barWidth + 5} y={chartBottom - sentHeight} width={barWidth} height={sentHeight} rx="4" fill="rgba(255,255,255,0.72)" />
               {point.failed > 0 ? (
                 <circle
                   cx={x + barWidth}
                   cy={Math.max(chartTop + 3, chartBottom - failedHeight)}
                   r="4"
-                  fill="#fdba74"
+                  fill="hsl(var(--warning))"
                 />
               ) : null}
               <text x={x + barWidth} y="190" textAnchor="middle" fill="rgba(255,255,255,0.42)" fontSize="11">
@@ -200,13 +200,13 @@ function MetricCard({
   icon: typeof Sparkles;
 }) {
   return (
-    <article className="rounded-[1rem] border border-white/8 bg-black/15 p-4">
+    <article className="rounded-xl border border-white/[0.08] bg-black/20 p-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.1em] text-white/42">{label}</p>
-        <Icon className="h-4 w-4 text-[#b8d49d]" strokeWidth={1.7} />
+        <p className="text-2xs font-semibold uppercase tracking-[0.1em] text-ink-muted">{label}</p>
+        <Icon className="h-4 w-4 text-accent" strokeWidth={1.7} />
       </div>
-      <p className="mt-4 font-display text-3xl font-semibold tracking-[-0.05em] text-white">{formatNumber(value)}</p>
-      <p className="mt-1 text-[0.68rem] text-white/38">{detail}</p>
+      <p className="metric mt-4">{formatNumber(value)}</p>
+      <p className="mt-1 text-2xs text-ink-muted">{detail}</p>
     </article>
   );
 }
@@ -231,7 +231,7 @@ function RunRow({ run }: { run: SmartleadRun }) {
           {formatDate(run.createdAt)} · lote de {formatNumber(run.requestedCount)}
         </p>
         {run.error ? (
-          <p className="mt-2 line-clamp-1 text-[0.68rem] text-orange-200/70" title={run.error}>{run.error}</p>
+          <p className="mt-2 line-clamp-1 text-2xs text-warning" title={run.error}>{run.error}</p>
         ) : null}
       </div>
       <div>
@@ -240,17 +240,17 @@ function RunRow({ run }: { run: SmartleadRun }) {
           <span>{progress}%</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-white/8">
-          <div className="h-full rounded-full bg-[#b8d49d]" style={{ width: `${progress}%` }} />
+          <div className="h-full rounded-full bg-accent" style={{ width: `${progress}%` }} />
         </div>
       </div>
       <div className="flex gap-5 sm:justify-end">
         <div>
           <p className="text-[0.62rem] uppercase tracking-[0.08em] text-white/30">Enviados</p>
-          <p className="mt-1 font-display text-lg font-semibold text-white">{formatNumber(run.sentCount)}</p>
+          <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{formatNumber(run.sentCount)}</p>
         </div>
         <div>
           <p className="text-[0.62rem] uppercase tracking-[0.08em] text-white/30">Fallos</p>
-          <p className="mt-1 font-display text-lg font-semibold text-orange-200">{formatNumber(run.enrichmentFailedCount)}</p>
+          <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-warning">{formatNumber(run.enrichmentFailedCount)}</p>
         </div>
       </div>
     </li>
@@ -385,15 +385,15 @@ export function SmartleadExportButton() {
   }
 
   return (
-    <section className="overflow-hidden rounded-[1.4rem] border border-[#21382c] bg-[#17231c] text-white shadow-[0_24px_70px_rgba(23,35,28,0.12)]">
+    <section className="card-ink overflow-hidden">
       <header className="flex flex-col gap-5 border-b border-white/8 px-6 py-6 sm:px-8 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">CENTRO DE OPERACIONES SMARTLEAD</p>
+            <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Centro de operaciones Smartlead</p>
             <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[0.65rem] font-semibold ${
-              queue?.blocked ? "bg-amber-300/12 text-amber-200" : "bg-[#b8d49d]/12 text-[#dce9c9]"
+              queue?.blocked ? "bg-warning/15 text-warning" : "bg-accent/15 text-accent"
             }`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${queue?.blocked ? "bg-warning" : "bg-accent"}`} />
               {queue?.blocked
                 ? queue.readyLeads <= queue.queuedLeads
                   ? "Reponiendo inventario"
@@ -423,7 +423,7 @@ export function SmartleadExportButton() {
         {loadingDashboard && !dashboard ? <LoadingPanel /> : null}
 
         {dashboardError ? (
-          <div className="flex flex-col gap-3 rounded-[0.9rem] border border-orange-300/15 bg-orange-300/8 px-4 py-3 text-sm text-orange-100 sm:flex-row sm:items-center sm:justify-between" role="alert">
+          <div className="flex flex-col gap-3 rounded-xl border border-warning/20 bg-warning/10 px-4 py-3 text-sm text-warning sm:flex-row sm:items-center sm:justify-between" role="alert">
             <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" /> {dashboardError}</span>
             <button type="button" onClick={() => loadDashboard()} className="text-xs font-semibold underline underline-offset-4">Reintentar</button>
           </div>
@@ -432,12 +432,12 @@ export function SmartleadExportButton() {
         {dashboard ? (
           <>
             <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
-              <article className="relative overflow-hidden rounded-[1.1rem] border border-white/8 bg-[#1c2c22] p-5 sm:p-6">
-                <div className="absolute -right-16 -top-20 h-52 w-52 rounded-full bg-[#b8d49d]/[0.055] blur-2xl" />
+              <article className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-raised p-5 sm:p-6">
+                <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-accent/[0.08] blur-2xl" />
                 <div className="relative flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-white/48">
-                      <Activity className="h-4 w-4 text-[#b8d49d]" /> Inventario enriquecido
+                      <Activity className="h-4 w-4 text-accent" /> Inventario enriquecido
                     </div>
                     <p className="mt-4 font-display text-5xl font-semibold tracking-[-0.065em]">
                       {formatNumber(queue?.readyLeads ?? 0)}
@@ -447,8 +447,8 @@ export function SmartleadExportButton() {
                   </div>
                   <div className={`rounded-[0.85rem] border px-4 py-3 ${
                     queue?.blocked
-                      ? "border-amber-300/15 bg-amber-300/8"
-                      : "border-[#b8d49d]/15 bg-[#b8d49d]/8"
+                      ? "border-warning/20 bg-warning/10"
+                      : "border-accent/20 bg-accent/10"
                   }`}>
                     <p className="text-[0.62rem] uppercase tracking-[0.1em] text-white/36">Ejecuciones activas</p>
                     <p className="mt-1 font-display text-2xl font-semibold">
@@ -460,12 +460,12 @@ export function SmartleadExportButton() {
                 <div className="relative mt-6">
                   <div className="h-2 overflow-hidden rounded-full bg-black/25">
                     <div
-                      className={`h-full rounded-full ${queue?.blocked ? "bg-amber-300" : "bg-[#b8d49d]"}`}
+                      className={`h-full rounded-full ${queue?.blocked ? "bg-warning" : "bg-accent"}`}
                       style={{ width: `${Math.min(100, ((queue?.readyLeads ?? 0) / Math.max(dashboard.automation.targetReadyLeads, 1)) * 100)}%` }}
                     />
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[0.68rem]">
-                    <span className={queue?.blocked ? "text-amber-200" : "text-[#dce9c9]/70"}>
+                    <span className={queue?.blocked ? "text-warning" : "text-accent"}>
                       {queue?.blocked
                         ? queue.reason
                         : `Reposición automática cada ${dashboard.automation.intervalMinutes} minutos.`}
@@ -498,7 +498,7 @@ export function SmartleadExportButton() {
                 ].map(({ label, value, icon: Icon }, index, items) => (
                   <div key={label} className="flex items-center gap-3">
                     <div className="flex min-h-16 flex-1 items-center gap-3 rounded-[0.8rem] border border-white/7 bg-white/[0.025] px-3">
-                      <Icon className="h-4 w-4 shrink-0 text-[#b8d49d]" strokeWidth={1.6} />
+                      <Icon className="h-4 w-4 shrink-0 text-accent" strokeWidth={1.6} />
                       <div>
                         <p className="font-display text-xl font-semibold">{formatNumber(value)}</p>
                         <p className="text-[0.62rem] text-white/36">{label}</p>
@@ -523,13 +523,13 @@ export function SmartleadExportButton() {
                 </div>
               </article>
 
-              <form className="rounded-[1rem] border border-[#b8d49d]/15 bg-[#1c2c22] p-5 sm:p-6" onSubmit={queueSync}>
+              <form className="rounded-2xl border border-white/[0.08] bg-ink-raised p-5 sm:p-6" onSubmit={queueSync}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-white">Enviar desde inventario</p>
                     <p className="mt-1 text-[0.68rem] text-white/36">Este envío no ejecuta enriquecimiento.</p>
                   </div>
-                  <Send className="h-5 w-5 text-[#b8d49d]" />
+                  <Send className="h-5 w-5 text-accent" />
                 </div>
 
                 <label className="mt-6 block text-[0.68rem] font-semibold text-white/55">
@@ -543,7 +543,7 @@ export function SmartleadExportButton() {
                       value={campaignId}
                       onChange={(event) => setCampaignId(event.target.value)}
                       required
-                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-[#142019] px-3 text-sm text-white outline-none focus:border-[#b8d49d]/35"
+                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground outline-none focus:border-accent"
                     >
                       {campaigns.map((campaign) => (
                         <option key={campaign.id} value={campaign.id}>
@@ -557,11 +557,11 @@ export function SmartleadExportButton() {
                       onChange={(event) => setCampaignId(event.target.value)}
                       placeholder="ID de campaña"
                       required
-                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white placeholder:text-white/25 outline-none focus:border-[#b8d49d]/35"
+                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground placeholder:text-ink-muted outline-none focus:border-accent"
                     />
                   )}
                 </label>
-                {campaignsError ? <p className="mt-2 text-[0.65rem] text-orange-200/65">{campaignsError}</p> : null}
+                {campaignsError ? <p className="mt-2 text-2xs text-warning">{campaignsError}</p> : null}
                 {!loadingCampaigns && campaigns.length > 0 ? (
                   <button
                     type="button"
@@ -584,7 +584,7 @@ export function SmartleadExportButton() {
                         Math.max(1, Math.min(400, queue?.availableLeads ?? 400)),
                         Math.max(1, Number(event.target.value) || 1),
                       ))}
-                      className="mt-2 min-h-11 w-full rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white outline-none focus:border-[#b8d49d]/35"
+                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground outline-none focus:border-accent"
                     />
                   ) : (
                     <div className="mt-2 grid grid-cols-5 gap-2">
@@ -599,7 +599,7 @@ export function SmartleadExportButton() {
                             aria-pressed={limit === preset}
                             className={`min-h-9 rounded-[0.6rem] border px-2 text-xs font-medium ${
                               limit === preset
-                                ? "border-[#dce9c9] bg-[#dce9c9] text-[#17231c]"
+                                ? "border-accent bg-accent text-ink"
                                 : "border-white/8 bg-black/20 text-white/55 hover:border-white/16 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
                             }`}
                           >
@@ -624,7 +624,7 @@ export function SmartleadExportButton() {
                 </div>
 
                 {blockingReason ? (
-                  <div className="mt-5 flex items-start gap-2 rounded-[0.75rem] border border-amber-300/12 bg-amber-300/7 px-3 py-2.5 text-[0.68rem] leading-5 text-amber-100/75">
+                  <div className="mt-5 flex items-start gap-2 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2.5 text-2xs leading-5 text-warning">
                     <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {blockingReason}
                   </div>
                 ) : null}
@@ -632,13 +632,13 @@ export function SmartleadExportButton() {
                 <button
                   type="submit"
                   disabled={submissionBlocked}
-                  className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[0.75rem] bg-[#dce9c9] px-5 text-sm font-semibold text-[#17231c] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="btn-on-ink mt-5 w-full"
                 >
                   {running ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                   {running ? "Agregando a la cola..." : "Enviar leads listos"}
                 </button>
                 {notice ? (
-                  <p className={`mt-3 text-xs leading-5 ${noticeIsError ? "text-orange-200" : "text-[#dce9c9]/70"}`} aria-live="polite">
+                  <p className={`mt-3 text-xs leading-5 ${noticeIsError ? "text-warning" : "text-accent"}`} aria-live="polite">
                     {notice}
                   </p>
                 ) : null}

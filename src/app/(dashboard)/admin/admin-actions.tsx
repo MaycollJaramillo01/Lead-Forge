@@ -43,13 +43,13 @@ export function UserActions({
     }
   }
 
-  const btn = "inline-flex min-h-9 items-center gap-1.5 rounded-[0.55rem] border px-2.5 text-xs font-semibold disabled:opacity-45";
+  const btn = "inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors duration-fast disabled:opacity-45";
 
   return (
     <div className="flex flex-col items-end gap-1.5">
       <div className="flex flex-wrap justify-end gap-2">
         {approved ? (
-          <button type="button" disabled={loading !== null || isSelf} onClick={() => act("revoke")} className={`${btn} border-red-200 text-red-700 hover:bg-red-50`}>
+          <button type="button" disabled={loading !== null || isSelf} onClick={() => act("revoke")} className={`${btn} border-danger/30 text-danger hover:bg-danger-soft`}>
             <UserX className="h-3.5 w-3.5" /> Revocar
           </button>
         ) : (
@@ -67,7 +67,7 @@ export function UserActions({
           </button>
         )}
       </div>
-      {error && <p className="text-xs text-red-700">{error}</p>}
+      {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
 }

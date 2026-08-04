@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { LogoMark } from "@/components/logo";
 import { redirect } from "next/navigation";
 import { requireApprovedSession } from "@/lib/security/session";
 import { listAccessibleWorkspaces } from "@/lib/workspaces";
@@ -13,9 +14,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // panel entero roto sin explicación.
   if (!session.user?.workspaceId) {
     return (
-      <main className="grid min-h-screen place-items-center p-8">
+      <main className="grid min-h-dvh place-items-center p-8">
         <div className="max-w-md text-center">
-          <h1 className="font-display text-2xl font-semibold tracking-[-0.03em]">
+          <LogoMark className="mx-auto h-11 w-11" />
+          <h1 className="mt-8 font-display text-xl tracking-[-0.02em]">
             Tu cuenta todavía no tiene subcuenta asignada
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">

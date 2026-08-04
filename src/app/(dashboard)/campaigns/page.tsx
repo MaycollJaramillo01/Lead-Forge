@@ -75,39 +75,39 @@ export default async function CampaignsPage() {
   );
 
   return (
-    <div className="space-y-9">
-      <header className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold tracking-[0.12em] text-primary">DESCUBRIMIENTO</p>
-          <h1 className="mt-3 max-w-3xl font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Encuentra el próximo mercado antes de prospectarlo.</h1>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Elige un flujo, define la ubicación y revisa el resultado desde una sola mesa de trabajo.</p>
+          <p className="eyebrow">Descubrimiento</p>
+          <h1 className="page-title mt-2 max-w-3xl">Encuentra el próximo mercado antes de prospectarlo.</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Elige un flujo, define la ubicación y revisa el resultado desde una sola mesa de trabajo.</p>
         </div>
-        <div className="flex items-center gap-3 border-l border-border pl-4 text-sm text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-primary" /> {tasks.filter((task) => ["queued", "running"].includes(String(task.status))).length} tareas activas
+        <div className="badge-neutral">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" /> {tasks.filter((task) => ["queued", "running"].includes(String(task.status))).length} tareas activas
         </div>
       </header>
 
       <CampaignWorkspace marketRecommendations={recommendations} />
 
-      <section className="overflow-hidden rounded-[1.25rem] border border-border bg-white/70">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-5 sm:px-6">
-          <div><h2 className="font-display text-xl font-semibold tracking-[-0.025em]">Historial de búsquedas</h2><p className="mt-1 text-sm text-muted-foreground">Últimas 100 ejecuciones, con acceso directo a sus resultados.</p></div>
-          <span className="font-mono text-xs text-muted-foreground">{tasks.length.toString().padStart(2, "0")} REGISTROS</span>
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
+          <div><h2 className="section-title">Historial de búsquedas</h2><p className="mt-1 text-sm text-muted-foreground">Últimas 100 ejecuciones, con acceso directo a sus resultados.</p></div>
+          <span className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{tasks.length.toString().padStart(2, "0")} registros</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
-            <thead className="bg-muted/[0.45] text-left text-[11px] font-semibold tracking-[0.08em] text-muted-foreground">
+            <thead className="table-head">
               <tr>
-              <th className="px-6 py-3">BÚSQUEDA</th>
-              <th className="px-6 py-3">UBICACIÓN</th>
-              <th className="px-6 py-3">FUENTE</th>
-              <th className="px-6 py-3">ESTADO</th>
-              <th className="px-6 py-3">LEADS</th>
-              <th className="px-6 py-3">FECHA</th>
-              <th className="px-6 py-3"><span className="sr-only">Exportar</span></th>
+              <th className="px-6 py-2.5">Búsqueda</th>
+              <th className="px-6 py-2.5">Ubicación</th>
+              <th className="px-6 py-2.5">Fuente</th>
+              <th className="px-6 py-2.5">Estado</th>
+              <th className="px-6 py-2.5">Leads</th>
+              <th className="px-6 py-2.5">Fecha</th>
+              <th className="px-6 py-2.5"><span className="sr-only">Exportar</span></th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/80">
+          <tbody className="divide-y divide-border">
             {tasks.length === 0 && (
               <tr>
                 <td colSpan={7} className="px-6 py-14 text-center text-muted-foreground">
@@ -116,23 +116,23 @@ export default async function CampaignsPage() {
               </tr>
             )}
             {tasks.map((t) => (
-              <tr key={String(t.id)} className="hover:bg-muted/[0.35]">
-                <td className="max-w-xs px-6 py-4 font-semibold capitalize">{String(t.keyword)}</td>
-                <td className="px-6 py-4 text-muted-foreground">
+              <tr key={String(t.id)} className="transition-colors duration-fast hover:bg-muted/40">
+                <td className="max-w-xs px-6 py-3.5 font-medium capitalize">{String(t.keyword)}</td>
+                <td className="px-6 py-3.5 text-muted-foreground">
                   {t.location ? String(t.location) : "—"}
                 </td>
-                <td className="px-6 py-4 text-muted-foreground">
+                <td className="px-6 py-3.5 text-muted-foreground">
                   {String(t.provider)}
                 </td>
-                <td className="px-6 py-4">
-                  <span className="inline-flex items-center gap-1.5 rounded-[0.45rem] bg-muted px-2.5 py-1 text-xs font-semibold"><span className={`h-1.5 w-1.5 rounded-full ${String(t.status) === "completed" ? "bg-primary" : String(t.status) === "error" ? "bg-red-500" : "bg-amber-500"}`} />{STATUS_LABEL[String(t.status)] ?? String(t.status)}</span>
+                <td className="px-6 py-3.5">
+                  <span className="badge-neutral"><span className={`h-1.5 w-1.5 rounded-full ${String(t.status) === "completed" ? "bg-success" : String(t.status) === "error" ? "bg-danger" : "bg-warning"}`} />{STATUS_LABEL[String(t.status)] ?? String(t.status)}</span>
                 </td>
-                <td className="px-6 py-4 font-mono tabular-nums">
+                <td className="px-6 py-3.5 font-mono tabular-nums">
                   <Link href={`/leads?task=${t.id}`} className="font-semibold text-primary hover:underline underline-offset-2">
                     {t.leads_count != null ? String(t.leads_count) : "0"}
                   </Link>
                 </td>
-                <td className="px-6 py-4 text-muted-foreground">
+                <td className="px-6 py-3.5 text-muted-foreground">
                   {t.created_at
                     ? new Date(t.created_at as string).toLocaleString("es-MX", {
                         dateStyle: "short",
@@ -140,7 +140,7 @@ export default async function CampaignsPage() {
                       })
                     : "—"}
                 </td>
-                <td className="px-6 py-4 text-right">
+                <td className="px-6 py-3.5 text-right">
                   {t.leads_count && Number(t.leads_count) > 0 && (
                     <a
                       href={`/api/leads/export?task=${t.id}`}

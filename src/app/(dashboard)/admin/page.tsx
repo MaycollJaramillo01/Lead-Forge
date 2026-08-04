@@ -35,11 +35,11 @@ export default async function AdminPage() {
   const active = users.filter((u) => u.approved === true);
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       <header>
-        <p className="text-xs font-semibold tracking-[0.12em] text-primary">ADMINISTRACIÓN</p>
-        <h1 className="mt-3 font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Panel de control</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Aprueba usuarios, gestiona permisos y vigila la salud del sistema.</p>
+        <p className="eyebrow">Administración</p>
+        <h1 className="page-title mt-2">Panel de control</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Aprueba usuarios, gestiona permisos y vigila la salud del sistema.</p>
       </header>
 
       <section className="grid gap-3 sm:grid-cols-4">
@@ -67,7 +67,7 @@ export default async function AdminPage() {
               <div key={i} className="flex items-center justify-between gap-3 py-2.5">
                 <span className="min-w-0 truncate">{l.email}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">{l.ip_address ?? "—"}</span>
-                <span className={`shrink-0 rounded-[0.4rem] px-2 py-0.5 text-xs font-semibold ${l.status === "ok" ? "bg-[#e9f0df] text-[#31543f]" : l.status === "blocked" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{String(l.status)}</span>
+                <span className={`shrink-0 ${l.status === "ok" ? "badge-success" : l.status === "blocked" ? "badge-danger" : "badge-warning"}`}>{String(l.status)}</span>
               </div>
             ))}
           </div>
@@ -106,8 +106,8 @@ function UserTable({ users, selfId }: { users: Array<Record<string, any>>; selfI
           {users.map((u) => (
             <tr key={String(u.id)} className="border-b border-border/60">
               <td className="py-3 pr-3"><div className="font-medium">{u.name || u.email}</div><div className="text-xs text-muted-foreground">{u.email}</div></td>
-              <td className="py-3 pr-3">{u.role === "admin" ? <span className="rounded-[0.4rem] bg-foreground px-2 py-0.5 text-xs font-semibold text-white">admin</span> : <span className="text-muted-foreground">user</span>}</td>
-              <td className="py-3 pr-3">{u.approved ? <span className="text-primary">Aprobado</span> : <span className="text-amber-700">Pendiente</span>}</td>
+              <td className="py-3 pr-3">{u.role === "admin" ? <span className="badge bg-foreground text-background">admin</span> : <span className="text-muted-foreground">user</span>}</td>
+              <td className="py-3 pr-3">{u.approved ? <span className="text-success">Aprobado</span> : <span className="text-warning-foreground">Pendiente</span>}</td>
               <td className="py-3 text-right"><UserActions userId={String(u.id)} approved={u.approved === true} role={String(u.role)} isSelf={String(u.id) === selfId} /></td>
             </tr>
           ))}
@@ -119,8 +119,8 @@ function UserTable({ users, selfId }: { users: Array<Record<string, any>>; selfI
 
 function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
-      <div className="mb-4"><h2 className="font-display text-xl font-semibold tracking-[-0.025em]">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
+    <section className="card p-5 sm:p-6">
+      <div className="mb-4"><h2 className="section-title">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
       {children}
     </section>
   );
@@ -128,11 +128,14 @@ function Panel({ title, subtitle, children }: { title: string; subtitle: string;
 
 function Stat({ icon: Icon, label, value, danger = false }: { icon: typeof Users; label: string; value: string | number; danger?: boolean }) {
   return (
-    <article className="rounded-[1rem] border border-border bg-white/[0.74] p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div><p className="text-xs font-semibold text-muted-foreground">{label}</p><p className={`mt-2 font-mono text-3xl font-semibold tabular-nums ${danger ? "text-red-700" : ""}`}>{value}</p></div>
-        <span className={`grid h-11 w-11 place-items-center rounded-[0.7rem] ${danger ? "bg-red-50 text-red-700" : "bg-primary/10 text-primary"}`}><Icon className="h-5 w-5" /></span>
+    <article className="card flex items-center justify-between gap-3 p-4">
+      <div>
+        <p className="eyebrow-muted">{label}</p>
+        <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}</p>
       </div>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
+        <Icon className="h-4 w-4" strokeWidth={1.8} />
+      </span>
     </article>
   );
 }

@@ -16,31 +16,33 @@ function LaneCard({
 }) {
   const blocked = lane.blockers.reduce((sum, blocker) => sum + blocker.count, 0);
   return (
-    <article className="rounded-[1.2rem] border border-border bg-white/[0.74] p-6">
+    <article className="card p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <Icon className="h-6 w-6 text-primary" strokeWidth={1.7} />
-          <h3 className="mt-4 font-display text-2xl font-semibold tracking-[-0.035em]">{title}</h3>
+          <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
+            <Icon className="h-5 w-5" strokeWidth={1.7} />
+          </span>
+          <h3 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h3>
           <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         </div>
         <div className="text-right">
-          <p className={`font-display text-4xl font-semibold tracking-[-0.05em] ${lane.ready > 0 ? "text-primary" : "text-muted-foreground"}`}>
+          <p className={`metric ${lane.ready > 0 ? "text-primary" : "text-muted-foreground"}`}>
             {numberFormat.format(lane.ready)}
           </p>
-          <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground">EXPORTABLES</p>
+          <p className="mt-1 eyebrow-muted">Exportables</p>
         </div>
       </div>
 
       {lane.ready === 0 ? (
-        <p className="mt-5 rounded-[0.7rem] bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+        <p className="alert-warning mt-5">
           Este export descargaría un CSV vacío. Resolvé primero lo que aparece abajo.
         </p>
       ) : null}
 
       {lane.blockers.length ? (
         <div className="mt-5">
-          <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground">
-            NO EXPORTABLES ({numberFormat.format(blocked)})
+          <p className="eyebrow-muted">
+            No exportables ({numberFormat.format(blocked)})
           </p>
           <ul className="mt-3 space-y-2.5">
             {lane.blockers.map((blocker) => (
@@ -64,7 +66,7 @@ export function LaneReadinessPanel({ readiness }: { readiness: OutreachReadiness
   return (
     <section>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-2xl font-semibold tracking-[-0.035em]">Qué sale a cada campaña</h2>
+        <h2 className="font-display text-xl tracking-[-0.02em]">Qué sale a cada campaña</h2>
         <p className="text-sm text-muted-foreground">
           {numberFormat.format(readiness.totalLeads)} leads en la base
         </p>

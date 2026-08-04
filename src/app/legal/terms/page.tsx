@@ -1,20 +1,21 @@
 import Link from "next/link";
+import { Logo } from "@/components/logo";
 
 export const metadata = { title: "Términos de uso · LeadForge" };
 
 export default function TermsPage() {
   return (
-    <main id="main-content" className="mx-auto max-w-3xl px-6 py-12 sm:py-20">
-      <Link href="/login" className="inline-flex rounded-lg bg-foreground px-3 py-2 font-display text-sm font-bold text-white">LF</Link>
-      <div className="mt-12 space-y-6 rounded-[1.5rem] border border-border bg-white/80 p-7 text-sm leading-7 shadow-[0_28px_80px_-60px_rgba(34,49,40,0.5)] sm:p-10">
-      <p className="text-xs font-bold tracking-[0.14em] text-primary">LEGAL / USO RESPONSABLE</p>
-      <h1 className="font-display text-4xl font-semibold tracking-[-0.04em]">Términos de uso</h1>
+    <main id="main-content" className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
+      <Link href="/login" aria-label="LeadForge — Inicio"><Logo markClassName="h-9 w-9" /></Link>
+      <div className="card mt-10 space-y-5 p-6 text-sm leading-7 sm:p-9">
+      <p className="eyebrow">Legal / uso responsable</p>
+      <h1 className="page-title">Términos de uso</h1>
       <p>
         LeadForge es una herramienta interna de investigación comercial. El usuario
         es responsable de utilizar los datos de contacto de forma lícita y de respetar
         solicitudes de no contacto y las leyes aplicables.
       </p>
-      <h2 className="text-lg font-medium">Contenido de Google Maps</h2>
+      <h2 className="section-title pt-1">Contenido de Google Maps</h2>
       <p>
         La búsqueda opcional de Google Places muestra contenido de Google Maps en vivo.
         Ese contenido no se añade a la base de leads ni se exporta. El uso de esta función
@@ -24,7 +25,7 @@ export default function TermsPage() {
         </a>{" "}
         y a los términos generales de Google.
       </p>
-      <h2 className="text-lg font-medium">Lotes persistentes</h2>
+      <h2 className="section-title pt-1">Lotes persistentes</h2>
       <p>
         La búsqueda de mejor oportunidad también inicia un proceso separado con fuentes
         persistentes. Solo conserva negocios con nombre y teléfono público, mantiene una

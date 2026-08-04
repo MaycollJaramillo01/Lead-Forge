@@ -20,7 +20,7 @@ const LeafletMap = dynamic(
 
 function MapSkeleton() {
   return (
-    <div className="h-[420px] w-full rounded-[14px] bg-gradient-to-br from-white/[0.03] via-transparent to-white/[0.01] animate-pulse" />
+    <div className="h-[420px] w-full animate-pulse rounded-xl bg-white/[0.04]" />
   );
 }
 

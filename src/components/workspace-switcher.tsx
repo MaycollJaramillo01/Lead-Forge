@@ -40,9 +40,9 @@ export function WorkspaceSwitcher({
   // Una sola subcuenta: no hay nada entre qué elegir, se muestra el nombre.
   if (workspaces.length < 2) {
     return (
-      <div className="rounded-[0.9rem] border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5">
-        <p className="text-[10px] font-semibold tracking-[0.14em] text-white/[0.3]">SUBCUENTA</p>
-        <p className="mt-1 truncate text-[0.8125rem] font-semibold text-white">
+      <div className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2.5">
+        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">Subcuenta</p>
+        <p className="mt-1 truncate text-sm font-medium text-ink-foreground">
           {active?.name ?? "Sin asignar"}
         </p>
       </div>
@@ -71,23 +71,23 @@ export function WorkspaceSwitcher({
         disabled={pending}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 rounded-[0.9rem] border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5 text-left transition-colors duration-200 hover:bg-white/[0.06] disabled:opacity-60"
+        className="flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-left transition-colors duration-fast hover:bg-white/[0.07] disabled:opacity-60"
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-[10px] font-semibold tracking-[0.14em] text-white/[0.3]">
-            SUBCUENTA
+          <span className="block text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">
+            Subcuenta
           </span>
-          <span className="mt-1 block truncate text-[0.8125rem] font-semibold text-white">
+          <span className="mt-1 block truncate text-sm font-medium text-ink-foreground">
             {pending ? "Cambiando…" : active?.name ?? "Elegir"}
           </span>
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-white/[0.35]" strokeWidth={1.5} />
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.5} />
       </button>
 
       {open && (
         <ul
           role="listbox"
-          className="absolute left-0 top-full z-50 mt-2 max-h-72 w-full overflow-y-auto rounded-[0.9rem] border border-white/[0.1] bg-[#16241d] p-1.5 shadow-[0_24px_48px_-20px_rgba(0,0,0,0.8)]"
+          className="absolute left-0 top-full z-50 mt-2 max-h-72 w-full overflow-y-auto rounded-lg border border-ink-border bg-ink-raised p-1.5 shadow-pop"
         >
           {workspaces.map((workspace) => {
             const selected = workspace.id === activeId;
@@ -98,12 +98,12 @@ export function WorkspaceSwitcher({
                   role="option"
                   aria-selected={selected}
                   onClick={() => select(workspace.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-[0.65rem] px-3 py-2.5 text-left text-[0.8125rem] transition-colors duration-150 ${
-                    selected ? "bg-white/[0.1] text-white" : "text-white/70 hover:bg-white/[0.06] hover:text-white"
+                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm transition-colors duration-fast ${
+                    selected ? "bg-white/[0.1] text-ink-foreground" : "text-ink-muted hover:bg-white/[0.06] hover:text-ink-foreground"
                   }`}
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{workspace.name}</span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#9fc47a]" strokeWidth={2} />}
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />}
                 </button>
               </li>
             );
@@ -111,7 +111,7 @@ export function WorkspaceSwitcher({
         </ul>
       )}
 
-      {error && <p className="mt-1.5 px-1 text-[11px] text-red-300">{error}</p>}
+      {error && <p className="mt-1.5 px-1 text-2xs text-danger">{error}</p>}
     </div>
   );
 }

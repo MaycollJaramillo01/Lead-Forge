@@ -77,33 +77,24 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
   }
 
   return (
-    <section className="rounded-[1.2rem] border border-border bg-white/[0.72] p-5 sm:p-6">
+    <section className="card p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-[0.7rem] bg-primary/10 text-primary">
+          <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
             <PhoneCall className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="font-display text-xl font-semibold tracking-[-0.025em]">Guion para la llamada</h2>
+            <h2 className="section-title">Guion para la llamada</h2>
             <p className="text-xs text-muted-foreground">Contexto de la necesidad detectada, listo para el vendedor</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {brief && (
-            <button
-              type="button"
-              onClick={copy}
-              className="inline-flex min-h-10 items-center gap-2 rounded-[0.65rem] border border-border bg-white px-3 text-xs font-semibold hover:border-primary/40"
-            >
+            <button type="button" onClick={copy} className="btn-secondary">
               <Copy className="h-3.5 w-3.5" /> {copied ? "Copiado" : "Copiar"}
             </button>
           )}
-          <button
-            type="button"
-            onClick={generate}
-            disabled={loading}
-            className="inline-flex min-h-10 items-center gap-2 rounded-[0.65rem] bg-foreground px-3 text-xs font-semibold text-white hover:bg-primary disabled:cursor-not-allowed disabled:opacity-45"
-          >
+          <button type="button" onClick={generate} disabled={loading} className="btn-primary">
             <Sparkles className={`h-3.5 w-3.5 ${loading ? "animate-pulse" : ""}`} />
             {loading ? "Generando…" : brief || raw ? "Regenerar guion" : "Generar guion"}
           </button>
@@ -111,29 +102,27 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
       </div>
 
       {!hasPhone && !brief && !raw && (
-        <p className="mt-4 rounded-[0.7rem] bg-muted/[0.55] p-3 text-xs text-muted-foreground">
+        <p className="mt-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
           Este lead no tiene teléfono. El guion igual sirve para preparar el contacto por otro canal.
         </p>
       )}
 
-      {error && (
-        <p className="mt-4 rounded-[0.7rem] bg-amber-50 p-3 text-sm leading-6 text-amber-800">{error}</p>
-      )}
+      {error && <p className="alert-warning mt-4">{error}</p>}
 
       {brief && (
         <div className="mt-5 space-y-5">
           {brief.summary && <p className="text-sm leading-6 text-muted-foreground">{brief.summary}</p>}
 
           {brief.opener && (
-            <div className="rounded-[0.9rem] border border-primary/20 bg-primary/[0.06] p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">Apertura</p>
+            <div className="rounded-xl border border-primary/20 bg-primary-soft p-4">
+              <p className="eyebrow">Apertura</p>
               <p className="mt-2 text-sm leading-6">{brief.opener}</p>
             </div>
           )}
 
           {brief.needContext.length > 0 && (
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contexto de la necesidad</p>
+              <p className="eyebrow-muted">Contexto de la necesidad</p>
               <ul className="mt-2 space-y-2">
                 {brief.needContext.map((point, index) => (
                   <li key={index} className="flex items-start gap-2 text-sm leading-6">
@@ -146,17 +135,17 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
 
           {brief.valuePitch && (
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Propuesta de valor</p>
+              <p className="eyebrow-muted">Propuesta de valor</p>
               <p className="mt-2 text-sm leading-6">{brief.valuePitch}</p>
             </div>
           )}
 
           {brief.objections.length > 0 && (
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Objeciones probables</p>
+              <p className="eyebrow-muted">Objeciones probables</p>
               <div className="mt-2 space-y-3">
                 {brief.objections.map((item, index) => (
-                  <div key={index} className="rounded-[0.9rem] bg-muted/[0.55] p-4">
+                  <div key={index} className="card-sunken p-4">
                     <p className="text-sm font-semibold">{item.objection}</p>
                     <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{item.response}</p>
                   </div>
@@ -167,7 +156,7 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
 
           {brief.closing && (
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Cierre sugerido</p>
+              <p className="eyebrow-muted">Cierre sugerido</p>
               <p className="mt-2 text-sm leading-6">{brief.closing}</p>
             </div>
           )}
@@ -175,7 +164,7 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
       )}
 
       {!brief && raw && (
-        <pre className="mt-5 whitespace-pre-wrap rounded-[0.9rem] bg-muted/[0.55] p-4 text-sm leading-6">{raw}</pre>
+        <pre className="mt-5 whitespace-pre-wrap card-sunken p-4 text-sm leading-6">{raw}</pre>
       )}
 
       {notice && (brief || raw) && (

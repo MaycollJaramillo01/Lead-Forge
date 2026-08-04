@@ -17,10 +17,11 @@ L.Icon.Default.mergeOptions({
 
 const number = new Intl.NumberFormat("es-MX");
 
+// Escala de volumen: cian → índigo → tinta, la misma rampa que el resto del panel.
 const CLUSTER_COLORS: Record<string, string> = {
-  small: "#8fcb6a",
-  medium: "#58a06c",
-  large: "#2d5a42",
+  small: "#0DAAC9",
+  medium: "#394DD0",
+  large: "#1E2B7A",
 };
 
 function CityMarker({ city, total, withPhone, withEmail, country }: {
@@ -36,28 +37,28 @@ function CityMarker({ city, total, withPhone, withEmail, country }: {
 
   return (
     <Popup maxWidth={280} minWidth={220}>
-      <div className="p-1">
-        <div className="flex items-center gap-2 mb-2">
-          <MapPin className="h-4 w-4 text-[#8fcb6a]" />
+      <div className="p-1 font-sans">
+        <div className="mb-2 flex items-center gap-2">
+          <MapPin className="h-4 w-4 text-primary" />
           <div>
-            <p className="font-semibold text-sm">{city}</p>
-            <p className="text-[11px] text-foreground/50">{countryName}</p>
+            <p className="text-sm font-semibold">{city}</p>
+            <p className="text-2xs text-muted-foreground">{countryName}</p>
           </div>
         </div>
-        <div className="grid gap-1.5 text-xs border-t border-border pt-2">
+        <div className="grid gap-1.5 border-t border-border pt-2 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-foreground/60">Leads totales</span>
+            <span className="text-muted-foreground">Leads totales</span>
             <span className="font-mono font-semibold">{number.format(total)}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <Phone className="h-3 w-3 text-emerald-600" />
-            <span className="text-foreground/60">Con teléfono</span>
-            <span className="font-mono font-semibold ml-auto">{number.format(withPhone)} <span className="font-normal text-foreground/40">({phonePct}%)</span></span>
+            <Phone className="h-3 w-3 text-success" />
+            <span className="text-muted-foreground">Con teléfono</span>
+            <span className="ml-auto font-mono font-semibold">{number.format(withPhone)} <span className="font-normal text-muted-foreground">({phonePct}%)</span></span>
           </div>
           <div className="flex items-center gap-1.5">
-            <Mail className="h-3 w-3 text-amber-600" />
-            <span className="text-foreground/60">Con email</span>
-            <span className="font-mono font-semibold ml-auto">{number.format(withEmail)} <span className="font-normal text-foreground/40">({emailPct}%)</span></span>
+            <Mail className="h-3 w-3 text-warning" />
+            <span className="text-muted-foreground">Con email</span>
+            <span className="ml-auto font-mono font-semibold">{number.format(withEmail)} <span className="font-normal text-muted-foreground">({emailPct}%)</span></span>
           </div>
         </div>
       </div>
@@ -79,7 +80,7 @@ export function CityMapImpl({ cities }: { cities: Array<{
       center={[35, -80]}
       zoom={3}
       scrollWheelZoom={false}
-      className="h-[420px] w-full rounded-[14px]"
+      className="h-[420px] w-full rounded-xl"
       style={{ minHeight: "420px" }}
     >
       <TileLayer

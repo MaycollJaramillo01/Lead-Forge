@@ -42,22 +42,22 @@ export default async function ExportsPage() {
   if (!workspaceId) redirect("/login");
   const readiness = await getOutreachReadiness(workspaceId);
   return (
-    <div className="space-y-9">
+    <div className="space-y-5">
       <header>
-        <p className="text-xs font-semibold tracking-[0.12em] text-primary">SALIDA DE CAMPAÑA</p>
-        <h1 className="mt-3 max-w-3xl font-display text-4xl font-semibold leading-none tracking-[-0.055em] sm:text-5xl">Un prospecto, un canal coordinado.</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">Los exports de campaña reservan cada lead en su canal preferido. Un registro con email y teléfono no puede descargarse después para el otro canal sin liberar primero su batch.</p>
+        <p className="eyebrow">Salida de campaña</p>
+        <h1 className="page-title mt-2 max-w-3xl">Un prospecto, un canal coordinado.</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Los exports de campaña reservan cada lead en su canal preferido. Un registro con email y teléfono no puede descargarse después para el otro canal sin liberar primero su batch.</p>
       </header>
 
       <LaneReadinessPanel readiness={readiness} />
 
-      <section className="rounded-[1.25rem] bg-[#17231c] p-6 text-white sm:p-8">
-        <p className="text-xs font-semibold tracking-[0.1em] text-[#b8d49d]">EMAIL EN LOTE</p>
-        <h2 className="mt-3 font-display text-3xl font-semibold tracking-[-0.04em]">Primero encuentra; después verifica.</h2>
-        <p className="mt-4 max-w-2xl text-sm leading-6 text-white/55">El batch toma los scores más altos sin email, prioriza decision-makers de Hunter y deja MX-only separado de mailbox-verified. Si llega al presupuesto o recibe 429/timeout, libera el resto como pendiente reintentable.</p>
-        <div className="mt-6 flex flex-wrap items-center gap-5">
+      <section className="card-ink p-6 sm:p-7">
+        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Email en lote</p>
+        <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Primero encuentra; después verifica.</h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch toma los scores más altos sin email, prioriza decision-makers de Hunter y deja MX-only separado de mailbox-verified. Si llega al presupuesto o recibe 429/timeout, libera el resto como pendiente reintentable.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-5">
           <EmailBatchButton />
-          <p className="flex items-center gap-2 text-xs text-white/60"><Check className="h-4 w-4 text-[#b8d49d]" /> Límite máximo por ejecución: 500</p>
+          <p className="flex items-center gap-2 text-xs text-ink-muted"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>
         </div>
       </section>
 
@@ -65,14 +65,16 @@ export default async function ExportsPage() {
 
       <section className="grid gap-4 xl:grid-cols-3">
         {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (
-          <article key={title} className="rounded-[1.2rem] border border-border bg-white/[0.74] p-6">
-            <Icon className="h-6 w-6 text-primary" strokeWidth={1.7} />
-            <h2 className="mt-5 font-display text-2xl font-semibold tracking-[-0.035em]">{title}</h2>
-            <p className="mt-3 min-h-20 text-sm leading-6 text-muted-foreground">{description}</p>
+          <article key={title} className="card flex flex-col p-5 sm:p-6">
+            <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
+              <Icon className="h-5 w-5" strokeWidth={1.7} />
+            </span>
+            <h2 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
             {reserves ? (
               <CampaignExportButton href={href} label={label} />
             ) : (
-              <Link href={href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary">
+              <Link href={href} className="btn-primary mt-6 self-start">
                 <Download className="h-4 w-4" /> {label}
               </Link>
             )}
@@ -80,9 +82,9 @@ export default async function ExportsPage() {
         ))}
       </section>
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[1.1rem] border border-border bg-white/[0.65] p-5">
-        <div><h2 className="font-display text-xl font-semibold">Export analítico completo</h2><p className="mt-1 text-sm text-muted-foreground">Hasta 25,000 registros, sin reservarlos para outreach.</p></div>
-        <Link href="/api/leads/export?format=all&reserve=false" className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-border bg-white px-4 text-sm font-semibold hover:border-primary/40"><Download className="h-4 w-4" /> CSV completo</Link>
+      <section className="card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div><h2 className="section-title">Export analítico completo</h2><p className="mt-1 text-sm text-muted-foreground">Hasta 25,000 registros, sin reservarlos para outreach.</p></div>
+        <Link href="/api/leads/export?format=all&reserve=false" className="btn-secondary"><Download className="h-4 w-4" /> CSV completo</Link>
       </section>
 
       <p className="text-xs leading-5 text-muted-foreground">Para filtrar por mercado, score o categoría antes de exportar, usa la <Link href="/leads" className="font-semibold text-primary hover:underline">base de leads</Link>. El CSV usa encabezados compatibles con herramientas de cold email y dialers.</p>

@@ -32,16 +32,11 @@ export function CampaignExportButton({ href, label }: { href: string; label: str
   }
 
   return (
-    <div className="mt-6">
-      <button
-        type="button"
-        disabled={loading}
-        onClick={download}
-        className="inline-flex min-h-11 items-center gap-2 rounded-[0.7rem] bg-foreground px-4 text-sm font-semibold text-white hover:bg-primary disabled:cursor-wait disabled:opacity-60"
-      >
+    <div className="mt-6 self-start">
+      <button type="button" disabled={loading} onClick={download} className="btn-primary">
         <Download className="h-4 w-4" /> {loading ? "Preparando…" : label}
       </button>
-      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
     </div>
   );
 }

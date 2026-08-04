@@ -33,14 +33,14 @@ export function EmailBatchButton() {
         type="button"
         onClick={queueBatch}
         disabled={running}
-        className="inline-flex min-h-12 items-center gap-2 rounded-[0.75rem] bg-[#dce9c9] px-5 text-sm font-semibold text-[#17231c] hover:bg-white disabled:opacity-60"
+        className="btn-on-ink"
       >
         {running
           ? <LoaderCircle className="h-4 w-4 animate-spin" />
           : <MailPlus className="h-4 w-4" />}
         {running ? "Encolando…" : "Enriquecer próximos 200"}
       </button>
-      {notice && <p className="mt-3 max-w-md text-xs leading-5 text-white/60" aria-live="polite">{notice}</p>}
+      {notice && <p className="mt-3 max-w-md text-xs leading-5 text-ink-muted" aria-live="polite">{notice}</p>}
     </div>
   );
 }
