@@ -7,8 +7,13 @@ import { LoaderCircle, MailPlus } from "lucide-react";
 const SIZES = [100, 200, 500] as const;
 
 /**
- * Prepara el lote de cold email de la subcuenta activa: encola el
- * enriquecimiento de los candidatos con sitio web y sin email verificado.
+ * Encola el enriquecimiento de email de TODAS las subcuentas: el presupuesto de
+ * Hunter es uno solo para la agencia, así que el lote se reparte entre ellas en
+ * vez de gastarse entero en la subcuenta que está mirando el panel.
+ *
+ * `pending` es el conteo de la subcuenta activa y sirve de contexto, no de tope:
+ * el botón queda habilitado aunque acá no queden candidatos, porque el trabajo
+ * puede tener material en otra subcuenta.
  *
  * No reserva nada. Reservar mueve `outreach_status` y deja al lead atado al
  * canal email, así que esa decisión sigue viviendo en el botón de export.
@@ -69,16 +74,17 @@ export function EmailBatchButton({
           ))}
         </div>
 
-        <button type="button" onClick={queueBatch} disabled={running || pending === 0} className="btn-on-ink">
+        <button type="button" onClick={queueBatch} disabled={running} className="btn-on-ink">
           {running ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MailPlus className="h-4 w-4" />}
-          {running ? "Encolando…" : `Preparar lote de ${workspaceName}`}
+          {running ? "Encolando…" : `Enriquecer próximos ${limit}`}
         </button>
       </div>
 
       <p className="mt-3 max-w-md text-xs leading-5 text-ink-muted">
-        {pending === 0
-          ? "No quedan candidatos con sitio web y sin email verificado en esta subcuenta."
-          : `${pending.toLocaleString("es-MX")} candidatos disponibles en ${workspaceName}. Se procesan los de mayor oportunidad primero.`}
+        Lote de agencia: recorre todas las subcuentas y reparte los {limit} entre ellas.
+        {pending > 0
+          ? ` En ${workspaceName} hay ${pending.toLocaleString("es-MX")} candidatos con sitio web y sin email verificado.`
+          : ` En ${workspaceName} no quedan candidatos, pero el lote puede encontrar material en otra subcuenta.`}
       </p>
 
       {notice && (

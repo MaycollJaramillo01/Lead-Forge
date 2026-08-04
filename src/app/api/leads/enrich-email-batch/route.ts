@@ -14,12 +14,9 @@ export async function POST(request: Request) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // Sin esto el evento salía sin subcuenta y runEmailEnrichmentBatch repartía
-  // el presupuesto de Hunter entre TODAS: pedir 200 desde la subcuenta activa
-  // le dejaba a esa subcuenta 200/N. El lote es de quien lo pide.
-  const workspaceId = session.user?.workspaceId;
-  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
-
+  // Decisión de producto: el lote es de agencia, no de subcuenta. El evento sale
+  // sin workspaceId a propósito para que runEmailEnrichmentBatch recorra todas
+  // y reparta el límite entre ellas — el presupuesto de Hunter es uno solo.
   const limited = await rateLimit(
     `email-enrichment-batch:${session.user?.id ?? "anon"}`,
     2,
@@ -45,7 +42,6 @@ export async function POST(request: Request) {
     name: "email/enrichment.batch.requested",
     data: {
       limit: parsed.data.limit,
-      workspaceId,
       requestedBy: session.user?.id,
     },
   });
@@ -54,9 +50,9 @@ export async function POST(request: Request) {
     {
       accepted: true,
       limit: parsed.data.limit,
-      workspaceId,
+      scope: "all_workspaces",
       eventIds: result.ids,
-      notice: "Batch encolado. Los leads no procesados por presupuesto quedan pendientes.",
+      notice: "Batch encolado para todas las subcuentas. Los leads no procesados por presupuesto quedan pendientes.",
     },
     {
       status: 202,

@@ -31,17 +31,18 @@ describe("POST /api/leads/enrich-email-batch", () => {
     });
   });
 
-  // El lote es de la subcuenta activa: sin workspaceId en el evento, la función
-  // de Inngest reparte el presupuesto de Hunter entre todas las subcuentas.
-  it("sends the active workspace with the batch event", async () => {
+  // El lote es de agencia por decisión de producto: el evento sale SIN
+  // workspaceId para que runEmailEnrichmentBatch recorra todas las subcuentas
+  // y reparta el presupuesto de Hunter, que es uno solo.
+  it("queues a batch for every workspace, not just the active one", async () => {
     const response = await POST(request({ limit: 500 }));
     const body = await response.json();
 
     expect(response.status).toBe(202);
-    expect(body.workspaceId).toBe(WORKSPACE);
+    expect(body.scope).toBe("all_workspaces");
     expect(send).toHaveBeenCalledWith({
       name: "email/enrichment.batch.requested",
-      data: { limit: 500, workspaceId: WORKSPACE, requestedBy: "user-1" },
+      data: { limit: 500, requestedBy: "user-1" },
     });
   });
 
@@ -53,13 +54,13 @@ describe("POST /api/leads/enrich-email-batch", () => {
     );
   });
 
-  it("refuses a session without workspace instead of enriching every subaccount", async () => {
+  it("runs for a session without an active workspace", async () => {
     requireApprovedSession.mockResolvedValueOnce({ user: { id: "user-1", approved: true } });
 
     const response = await POST(request({ limit: 200 }));
 
-    expect(response.status).toBe(403);
-    expect(send).not.toHaveBeenCalled();
+    expect(response.status).toBe(202);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("rejects unauthenticated requests", async () => {
