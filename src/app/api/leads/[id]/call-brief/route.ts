@@ -18,6 +18,8 @@ export async function POST(
 ) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   // Nemotron is a paid tier: cap per-user generation to protect the quota.
   const rl = await rateLimit(`call-brief:${session.user?.id ?? "anon"}`, 20, 60);
@@ -35,7 +37,7 @@ export async function POST(
            page_speed_issues, has_ssl,
            audit_data, rating, reviews_count
     FROM leads
-    WHERE id = ${id}
+    WHERE id = ${id} AND workspace_id = ${workspaceId}
     LIMIT 1
   `;
   const [lead] = rows as Array<Record<string, any>>;

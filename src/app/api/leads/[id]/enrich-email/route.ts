@@ -12,13 +12,15 @@ export async function POST(
 ) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const { id } = await params;
   const sql = getSql();
   const rows = await sql`
     SELECT id, name, website
     FROM leads
-    WHERE id = ${id}
+    WHERE id = ${id} AND workspace_id = ${workspaceId}
     LIMIT 1
   `;
   const [lead] = rows as Array<Record<string, unknown>>;
@@ -46,7 +48,7 @@ export async function POST(
             email_enrichment_status = ${verification.status === "invalid" ? "invalid" : "completed"},
             email_enrichment_error = ${verification.reason},
             updated_at = NOW()
-        WHERE id = ${id}
+        WHERE id = ${id} AND workspace_id = ${workspaceId}
       `;
       persisted = verification.status !== "invalid";
     } catch (error) {
@@ -58,7 +60,7 @@ export async function POST(
       SET email_enrichment_status = 'not_found',
           email_enrichment_error = 'public_website_no_email',
           updated_at = NOW()
-      WHERE id = ${id}
+      WHERE id = ${id} AND workspace_id = ${workspaceId}
     `;
   }
 

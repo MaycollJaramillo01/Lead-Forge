@@ -26,6 +26,8 @@ export async function POST(request: Request) {
   if (!isAdminSession(session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const payload = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(payload);
@@ -73,6 +75,7 @@ export async function POST(request: Request) {
           updated_at = NOW()
       FROM incoming
       WHERE COALESCE(NULLIF(l.phone_e164, ''), NULLIF(l.phone, '')) = incoming.phone
+        AND l.workspace_id = ${workspaceId}
       RETURNING l.id
     `;
     updated += (rows as unknown[]).length;

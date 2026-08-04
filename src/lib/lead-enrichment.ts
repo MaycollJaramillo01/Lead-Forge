@@ -261,10 +261,12 @@ function recentAuditFromRow(row: Record<string, unknown>): AuditResult | null {
   return audit as AuditResult;
 }
 
-export async function enrichLeadById(leadId: string, force = false): Promise<EnrichedLead> {
+export async function enrichLeadById(leadId: string, force = false, workspaceId?: string): Promise<EnrichedLead> {
   if (!/^\d+$/.test(leadId)) throw new Error("Invalid lead id");
   const sql = getSql();
-  const rows = await sql`SELECT * FROM leads WHERE id = ${leadId} LIMIT 1`;
+  const rows = workspaceId
+    ? await sql`SELECT * FROM leads WHERE id = ${leadId} AND workspace_id = ${workspaceId} LIMIT 1`
+    : await sql`SELECT * FROM leads WHERE id = ${leadId} LIMIT 1`;
   const [row] = rows as Array<Record<string, unknown>>;
   if (!row) throw new Error("Lead not found");
 
