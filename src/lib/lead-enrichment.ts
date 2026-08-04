@@ -212,12 +212,15 @@ function techFromAudit(audit: AuditResult): string[] {
 export async function enrichLead(
   lead: BasicLead,
   existingAudit: AuditResult | null = null,
+  // A qué subcuenta se le carga el crédito de Hunter. null gasta contra la
+  // cuota global, así que los callers con subcuenta deben pasarla.
+  workspaceId: string | null = null,
 ): Promise<EnrichedLead> {
   const website = normalizeWebsite(lead.website);
   const domain = website ? domainOf(website) : null;
   const [audit, hunter] = await Promise.all([
     website ? (existingAudit ?? runAudit(website)) : Promise.resolve(null),
-    domain ? findEmail(domain) : Promise.resolve(null),
+    domain ? findEmail(domain, workspaceId) : Promise.resolve(null),
   ]);
   const minimumEmail = hunter?.email ? await verifyEmailMinimum(hunter.email) : null;
   const emailVerificationStatus = minimumEmail
@@ -349,7 +352,7 @@ export async function enrichLeadById(
   try {
     // The discovery pipeline already audits a bounded number of websites. Reusing
     // that fresh result avoids paying PageSpeed twice while Hunter still runs.
-    const enriched = await enrichLead(basicLeadFromRow(row), recentAuditFromRow(row));
+    const enriched = await enrichLead(basicLeadFromRow(row), recentAuditFromRow(row), workspaceId);
     await sql`
       UPDATE leads SET
         website = COALESCE(${enriched.website ?? null}, website),

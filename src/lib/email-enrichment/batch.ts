@@ -50,7 +50,7 @@ export interface EmailBatchSummary {
 }
 
 export interface EmailBatchDependencies {
-  findEmail(domain: string): Promise<HunterResult>;
+  findEmail(domain: string, workspaceId: string | null): Promise<HunterResult>;
   verifyMinimum(email: string): Promise<MinimumEmailVerification>;
   mark(candidate: EmailBatchCandidate, update: EmailBatchUpdate): Promise<void>;
   release(candidates: EmailBatchCandidate[], reason: string, nextAttemptAt?: Date): Promise<void>;
@@ -207,7 +207,8 @@ export async function processEmailCandidates(
 
     try {
       summary.hunterAttempted++;
-      const result = await dependencies.findEmail(domain);
+      // El crédito se carga a la subcuenta dueña del lead, no al pozo global.
+      const result = await dependencies.findEmail(domain, candidate.workspaceId);
       if (result.outcome === "budget_exhausted" || result.outcome === "not_configured") {
         const remaining = candidates.slice(index);
         const reason =

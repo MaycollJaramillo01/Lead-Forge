@@ -1,3 +1,4 @@
+import { workspaceHunterCap } from "@/lib/budget/hunter";
 import {
   finalizeUsageReservation,
   logUsage,
@@ -59,7 +60,15 @@ export function selectHunterContact(emails: HunterEmail[]): HunterEmail | undefi
   return ranked.find((candidate) => Boolean(candidate.value));
 }
 
-export async function findEmail(domain: string): Promise<HunterResult> {
+/**
+ * `workspaceId` es obligatorio (aunque acepte null) para que cada call site
+ * declare a qué subcuenta le carga el crédito: con él, el gasto se mide contra
+ * la tajada de esa subcuenta; con null, contra la cuota global.
+ */
+export async function findEmail(
+  domain: string,
+  workspaceId: string | null,
+): Promise<HunterResult> {
   const key = process.env.HUNTER_API_KEY;
   if (!key) {
     return {
@@ -76,6 +85,9 @@ export async function findEmail(domain: string): Promise<HunterResult> {
     "hunter",
     "domain-search",
     "BUDGET_HUNTER_MONTHLY",
+    workspaceId
+      ? { workspaceId, cap: await workspaceHunterCap(workspaceId) }
+      : undefined,
   );
   if (!reservation.allowed) {
     return {
@@ -116,6 +128,7 @@ export async function findEmail(domain: string): Promise<HunterResult> {
         httpStatus: res.status,
         creditsUsed: retryableStatus ? 0 : 1,
         cached: retryableStatus,
+        workspaceId,
       });
     }
 
@@ -171,6 +184,7 @@ export async function findEmail(domain: string): Promise<HunterResult> {
         httpStatus: status,
         creditsUsed: retryable ? 0 : 1,
         cached: retryable,
+        workspaceId,
       });
     }
     if (retryable) {

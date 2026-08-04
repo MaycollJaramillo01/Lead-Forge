@@ -81,7 +81,7 @@ export function EmailBatchButton({
       </div>
 
       <p className="mt-3 max-w-md text-xs leading-5 text-ink-muted">
-        Lote de agencia: recorre todas las subcuentas y reparte los {limit} entre ellas.
+        Lote de agencia: reparte los {limit} entre subcuentas según la cuota de Hunter de cada una.
         {pending > 0
           ? ` En ${workspaceName} hay ${pending.toLocaleString("es-MX")} candidatos con sitio web y sin email verificado.`
           : ` En ${workspaceName} no quedan candidatos, pero el lote puede encontrar material en otra subcuenta.`}

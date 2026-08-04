@@ -16,6 +16,8 @@ interface LogArgs {
   costUsd?: number;
   requestHash?: string;
   cached?: boolean;
+  /** Subcuenta que consumió el slot; null para procesos sin dueño claro. */
+  workspaceId?: string | null;
 }
 
 export interface BudgetReservation {
@@ -32,11 +34,12 @@ export async function logUsage(args: LogArgs): Promise<void> {
     await sql`
       INSERT INTO api_usage_logs (
         provider, endpoint, http_status, credits_used,
-        cost_usd, request_hash, cached
+        cost_usd, request_hash, cached, workspace_id
       ) VALUES (
         ${args.provider}, ${args.endpoint}, ${args.httpStatus ?? null},
         ${args.creditsUsed ?? 0}, ${args.costUsd ?? 0},
-        ${args.requestHash ?? null}, ${args.cached ?? false}
+        ${args.requestHash ?? null}, ${args.cached ?? false},
+        ${args.workspaceId ?? null}
       )
     `;
   } catch (error) {
@@ -78,21 +81,36 @@ export async function withinMonthlyBudget(provider: string, envKey: string): Pro
  * Atomically reserves one monthly request slot. The advisory lock and insert
  * live in the same SQL statement/transaction, so concurrent workers cannot
  * all observe the last available slot and overshoot the configured cap.
+ *
+ * `scope` acota el conteo y el tope a una subcuenta: el gasto se cuenta solo
+ * contra sus propias filas y contra el `cap` que le corresponde por su tajada,
+ * no contra el pozo global. Sin scope se conserva el comportamiento de cuota
+ * única por proveedor.
  */
 export async function reserveMonthlyBudget(
   provider: string,
   endpoint: string,
   envKey: string,
+  scope?: { workspaceId: string; cap: number | null },
 ): Promise<BudgetReservation> {
-  const cap = Number(process.env[envKey] ?? "0");
-  if (!Number.isFinite(cap) || cap <= 0) {
+  const cap = scope ? scope.cap ?? 0 : Number(process.env[envKey] ?? "0");
+  const workspaceId = scope?.workspaceId ?? null;
+
+  // Sin scope, un cap inválido significa "sin tope". Con scope, un cap en 0 es
+  // un tope real: la subcuenta no tiene cuota y no debe pedir nada.
+  if (!scope && (!Number.isFinite(cap) || cap <= 0)) {
+    return { allowed: true, cap: null, used: 0, reservationId: null };
+  }
+  if (scope && scope.cap == null) {
     return { allowed: true, cap: null, used: 0, reservationId: null };
   }
 
   const sql = getSql();
   const rows = await sql`
     WITH budget_lock AS MATERIALIZED (
-      SELECT pg_advisory_xact_lock(hashtext(${`${provider}:${envKey}`}))
+      SELECT pg_advisory_xact_lock(
+        hashtext(${`${provider}:${envKey}:${workspaceId ?? "global"}`})
+      )
     ),
     current_usage AS MATERIALIZED (
       SELECT COUNT(*)::int AS used
@@ -100,12 +118,13 @@ export async function reserveMonthlyBudget(
       WHERE provider = ${provider}
         AND cached = false
         AND created_at >= DATE_TRUNC('month', NOW())
+        AND (${workspaceId}::uuid IS NULL OR workspace_id = ${workspaceId}::uuid)
     ),
     reservation AS (
       INSERT INTO api_usage_logs (
-        provider, endpoint, http_status, credits_used, cached
+        provider, endpoint, http_status, credits_used, cached, workspace_id
       )
-      SELECT ${provider}, ${endpoint}, NULL, 1, false
+      SELECT ${provider}, ${endpoint}, NULL, 1, false, ${workspaceId}::uuid
       FROM current_usage
       WHERE used < ${cap}
       RETURNING id

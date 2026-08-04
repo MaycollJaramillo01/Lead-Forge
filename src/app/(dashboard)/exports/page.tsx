@@ -62,7 +62,7 @@ export default async function ExportsPage() {
       <section className="card-ink p-6 sm:p-7">
         <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Email en lote</p>
         <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Primero encuentra; después verifica.</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch recorre todas las subcuentas, toma los scores más altos sin email, prioriza decision-makers de Hunter y deja MX-only separado de mailbox-verified. Si llega al presupuesto o recibe 429/timeout, libera el resto como pendiente reintentable.</p>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch recorre todas las subcuentas repartiendo el lote según la cuota de Hunter de cada una, toma los scores más altos sin email, prioriza decision-makers y deja MX-only separado de mailbox-verified. Si una subcuenta agota su cuota o recibe 429/timeout, libera su resto como pendiente reintentable sin frenar a las demás.</p>
         <div className="mt-5 flex flex-wrap items-start gap-5">
           <EmailBatchButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
           <p className="flex items-center gap-2 text-xs text-ink-muted"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>

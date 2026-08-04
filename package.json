@@ -22,7 +22,8 @@
     "stress:scrape": "tsx scripts/stress-scrape-pipeline.ts",
     "scrape:bulk-import": "tsx --env-file=.env scripts/import-bulk-licenses.ts",
     "leads:volume-batch": "tsx --env-file=.env scripts/run-volume-batch.ts",
-    "leads:backfill-phones": "tsx --env-file=.env scripts/backfill-phone-audits.ts"
+    "leads:backfill-phones": "tsx --env-file=.env scripts/backfill-phone-audits.ts",
+    "budget:hunter": "tsx --env-file=.env scripts/hunter-budget.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

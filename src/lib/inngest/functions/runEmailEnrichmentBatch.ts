@@ -1,5 +1,5 @@
+import { listWorkspaceShares, splitHunterShares } from "@/lib/budget/hunter";
 import { runEmailEnrichmentBatch as processBatch } from "@/lib/email-enrichment/batch";
-import { listWorkspaces } from "@/lib/workspaces";
 import { inngest } from "../client";
 
 const SCHEDULED_BATCH_SIZE = Math.max(
@@ -27,24 +27,41 @@ export const runEmailEnrichmentBatch = inngest.createFunction(
     const requested = event?.name === "email/enrichment.batch.requested"
       ? typeof event.data.workspaceId === "string" ? event.data.workspaceId : null
       : null;
-    const workspaces = await step.run("select-workspaces", listWorkspaces);
+    const workspaces = await step.run("select-workspaces", listWorkspaceShares);
     const targets = requested
       ? workspaces.filter((workspace) => workspace.id === requested)
       : workspaces;
     if (!targets.length) return { workspaces: [] };
 
-    // El lote se reparte, no se multiplica: Hunter tiene presupuesto mensual y
-    // dar `limit` a cada subcuenta multiplicaria el gasto por su cantidad.
-    const share = Math.max(1, Math.floor(limit / targets.length));
+    // El lote se reparte por la tajada de cada subcuenta, la misma regla que
+    // limita su cuota mensual de Hunter. Con reparto parejo, una subcuenta al
+    // 30% recibia trabajo que su presupuesto iba a rechazar igual.
+    const allocations = splitHunterShares(targets, limit);
 
+    // budgetExhausted es de la subcuenta que lo reporta, no de la agencia: cada
+    // una tiene su tope, asi que agotar una no debe frenar a las demas.
     const results = [];
-    for (const workspace of targets) {
-      const summary = await step.run(`enrich-emails-${workspace.id}`, () =>
-        processBatch(share, workspace.id),
+    for (const allocation of allocations) {
+      if (allocation.cap < 1) {
+        results.push({
+          workspaceId: allocation.id,
+          workspace: allocation.name,
+          share: allocation.share,
+          skipped: "share_too_small",
+        });
+        continue;
+      }
+      const summary = await step.run(`enrich-emails-${allocation.id}`, () =>
+        processBatch(allocation.cap, allocation.id),
       );
-      results.push({ workspaceId: workspace.id, workspace: workspace.name, ...summary });
-      if (summary.budgetExhausted) break;
+      results.push({
+        workspaceId: allocation.id,
+        workspace: allocation.name,
+        share: allocation.share,
+        allocated: allocation.cap,
+        ...summary,
+      });
     }
-    return { share, workspaces: results };
+    return { limit, workspaces: results };
   },
 );
