@@ -58,12 +58,18 @@ export async function recordLoginAttempt(
   status: "ok" | "fail" | "blocked",
 ): Promise<void> {
   const sql = getSql();
-  await sql`
-    WITH purge AS (
-      DELETE FROM login_requests
-      WHERE requested_at < NOW() - INTERVAL '${LOGIN_RETENTION_DAYS} days'
-    )
-    INSERT INTO login_requests (id, email, requested_at, ip_address, user_agent, status)
-    VALUES (${randomUUID()}, ${email}, NOW(), ${ip}, ${userAgent}, ${status})
-  `;
+  // ponytail: telemetria, nunca debe tumbar el login. Un fallo aqui antes
+  // devolvia null en authorize() y bloqueaba TODAS las sesiones.
+  try {
+    await sql`
+      WITH purge AS (
+        DELETE FROM login_requests
+        WHERE requested_at < NOW() - make_interval(days => ${LOGIN_RETENTION_DAYS})
+      )
+      INSERT INTO login_requests (id, email, requested_at, ip_address, user_agent, status)
+      VALUES (${randomUUID()}, ${email}, NOW(), ${ip}, ${userAgent}, ${status})
+    `;
+  } catch (err) {
+    console.error("[auth] no se pudo registrar el intento de login:", err);
+  }
 }
