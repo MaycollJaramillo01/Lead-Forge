@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
+import { getWorkspaceId } from "@/lib/security/session";
 import { rankMarketRecommendations } from "@/lib/markets/recommendations";
 import { CampaignWorkspace } from "./campaign-workspace";
 
@@ -13,11 +15,14 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default async function CampaignsPage() {
+  const workspaceId = await getWorkspaceId();
+  if (!workspaceId) redirect("/login");
   const db = neon(process.env.DATABASE_URL!);
   const [tasks, leadMarketRows, taskMarketRows] = await Promise.all([
     db`
       SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes
       FROM scrape_tasks
+      WHERE workspace_id = ${workspaceId}
       ORDER BY created_at DESC
       LIMIT 100
     `,
@@ -31,7 +36,8 @@ export default async function CampaignsPage() {
         COUNT(*) FILTER (WHERE opportunity_score >= 70)::int AS qualified_leads,
         COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS recent_leads
       FROM leads
-      WHERE NULLIF(TRIM(city), '') IS NOT NULL
+      WHERE workspace_id = ${workspaceId}
+        AND NULLIF(TRIM(city), '') IS NOT NULL
         AND NULLIF(TRIM(region), '') IS NOT NULL
       GROUP BY TRIM(city), UPPER(TRIM(region))
     `,
@@ -42,7 +48,8 @@ export default async function CampaignsPage() {
         COUNT(*) FILTER (WHERE status = 'completed')::int AS completed_searches,
         COALESCE(AVG(leads_count) FILTER (WHERE status = 'completed'), 0)::float AS average_leads
       FROM scrape_tasks
-      WHERE location LIKE '%,%'
+      WHERE workspace_id = ${workspaceId}
+        AND location LIKE '%,%'
       GROUP BY
         TRIM(SPLIT_PART(location, ',', 1)),
         UPPER(TRIM(SPLIT_PART(location, ',', 2)))

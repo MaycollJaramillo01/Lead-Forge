@@ -9,6 +9,7 @@ import { CallBriefPanel } from "./call-brief";
 import { ContactActions } from "./contact-actions";
 import { RunAnalysisButton } from "./run-analysis";
 import { isWithinCallingWindow, resolveLeadTimeZone, toE164 } from "@/lib/outreach/channel";
+import { getWorkspaceId } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 export default async function LeadDetail({
@@ -23,6 +24,11 @@ export default async function LeadDetail({
   const taskId = task && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(task)
     ? task
     : null;
+  // Sin este filtro la página mostraba cualquier lead por id, aunque fuera de
+  // otra subcuenta: bastaba con escribir la URL. La ruta API equivalente ya lo
+  // acotaba, esta no.
+  const workspaceId = await getWorkspaceId();
+  if (!workspaceId) notFound();
   const db = neon(process.env.DATABASE_URL!);
   const rows = taskId ? await db`
     SELECT l.*,
@@ -34,7 +40,8 @@ export default async function LeadDetail({
     FROM leads l
     JOIN task_leads tl ON tl.lead_id = l.id AND tl.task_id = ${taskId}
     JOIN scrape_tasks task ON task.id = tl.task_id
-    WHERE l.id = ${id} AND LOWER(COALESCE(l.source, '')) <> 'yelp'
+    WHERE l.id = ${id} AND l.workspace_id = ${workspaceId}
+      AND LOWER(COALESCE(l.source, '')) <> 'yelp'
     LIMIT 1
   ` : await db`
     SELECT l.*, t.keyword, t.provider, t.location AS task_location
@@ -47,7 +54,8 @@ export default async function LeadDetail({
       ORDER BY tl.matched_at DESC
       LIMIT 1
     ) t ON true
-    WHERE l.id = ${id} AND LOWER(COALESCE(l.source, '')) <> 'yelp'
+    WHERE l.id = ${id} AND l.workspace_id = ${workspaceId}
+      AND LOWER(COALESCE(l.source, '')) <> 'yelp'
     LIMIT 1
   `;
   const [lead] = rows as Array<Record<string, any>>;

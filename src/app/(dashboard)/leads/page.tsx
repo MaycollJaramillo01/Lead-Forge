@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
 import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, List, Search, Target, TriangleAlert, UsersRound } from "lucide-react";
 import { LeadListClient, type LeadListItem } from "./lead-list-client";
+import { getWorkspaceId } from "@/lib/security/session";
 import type { LeadPriority } from "@/lib/lead-enrichment";
 
 export const dynamic = "force-dynamic";
@@ -31,11 +33,15 @@ function queryHref(sp: SearchParams, changes: Record<string, string | undefined>
 }
 
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const wsId = await getWorkspaceId();
+  if (!wsId) redirect("/login");
   const db = neon(process.env.DATABASE_URL!);
   const sp = await searchParams;
-  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
-  const values: unknown[] = [];
-  let idx = 1;
+  // Primer filtro y no negociable: la lista mostraba los leads de todas las
+  // subcuentas, paginado y buscador incluidos.
+  const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'", `l.workspace_id = $1`];
+  const values: unknown[] = [wsId];
+  let idx = 2;
   let taskJoin = "";
   let nameSelect = "l.name";
   let phoneSelect = "l.phone";
@@ -105,9 +111,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
              COUNT(*) FILTER (WHERE l.priority = 'critical')::int AS critical
       FROM leads l ${taskJoin} ${where}
     `, values),
-    db`SELECT DISTINCT category FROM leads WHERE category IS NOT NULL ORDER BY category LIMIT 100`,
-    db`SELECT DISTINCT recommended_service FROM leads WHERE recommended_service IS NOT NULL ORDER BY recommended_service`,
-    db`SELECT id, keyword, location FROM scrape_tasks ORDER BY created_at DESC LIMIT 50`,
+    // Los desplegables de filtro también se arman por subcuenta: si no, la
+    // lista de categorías y servicios delata el inventario de otros clientes.
+    db`SELECT DISTINCT category FROM leads WHERE workspace_id = ${wsId} AND category IS NOT NULL ORDER BY category LIMIT 100`,
+    db`SELECT DISTINCT recommended_service FROM leads WHERE workspace_id = ${wsId} AND recommended_service IS NOT NULL ORDER BY recommended_service`,
+    db`SELECT id, keyword, location FROM scrape_tasks WHERE workspace_id = ${wsId} ORDER BY created_at DESC LIMIT 50`,
   ]);
 
   const leads: LeadListItem[] = leadRows.map((row) => ({
