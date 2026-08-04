@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const WS = "11111111-1111-4111-8111-111111111111";
 
 const { sql, pushLeadsToSmartlead, updateExistingLeadsInSmartlead } = vi.hoisted(() => ({
   sql: vi.fn(),
@@ -45,7 +47,7 @@ describe("runSmartleadSyncBatch", () => {
     });
     sql.mockResolvedValueOnce([{ id: "221400" }]);
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).toHaveBeenCalledWith({
       campaignId: "3742871",
@@ -99,7 +101,7 @@ describe("runSmartleadSyncBatch", () => {
     });
     sql.mockResolvedValueOnce([{ id: "221400" }]);
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).not.toHaveBeenCalled();
     expect(updateExistingLeadsInSmartlead).toHaveBeenCalledWith({
@@ -123,7 +125,7 @@ describe("runSmartleadSyncBatch", () => {
       response: { message: "Invalid API Key" },
     });
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(summary.processed).toBe(0);
     expect(summary.status).toBe(401);
@@ -140,7 +142,7 @@ describe("runSmartleadSyncBatch", () => {
       response: { accepted: true, reason: "empty_batch" },
     });
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(summary).toEqual({
       selected: 0,
@@ -168,7 +170,7 @@ describe("runSmartleadSyncBatch", () => {
     });
     sql.mockResolvedValueOnce([{ id: "221400" }]);
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).toHaveBeenCalledWith({
       campaignId: "3742871",
@@ -189,7 +191,7 @@ describe("runSmartleadSyncBatch", () => {
   it("exports nothing when every selected row lacks a stored email", async () => {
     sql.mockResolvedValueOnce([{ ...pendingRow, email: "" }]);
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).not.toHaveBeenCalled();
     expect(updateExistingLeadsInSmartlead).not.toHaveBeenCalled();
@@ -210,7 +212,7 @@ describe("runSmartleadSyncBatch", () => {
   it("does not export a scraped lead when its stored email is unusable", async () => {
     sql.mockResolvedValueOnce([{ ...pendingRow, email: "" }]);
 
-    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", limit: 200 });
+    const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).not.toHaveBeenCalled();
     expect(summary).toMatchObject({
@@ -235,7 +237,7 @@ describe("countSmartleadPending", () => {
   it("returns the pending count from the query", async () => {
     sql.mockResolvedValueOnce([{ c: 362 }]);
 
-    const count = await countSmartleadPending();
+    const count = await countSmartleadPending(WS);
 
     expect(count).toBe(362);
     expect(sql).toHaveBeenCalledTimes(1);

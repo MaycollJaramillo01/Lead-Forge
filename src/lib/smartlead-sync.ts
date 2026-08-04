@@ -43,7 +43,10 @@ export interface SmartleadEnrichmentResult {
   failures: SmartleadEnrichmentFailure[];
 }
 
-export async function findSmartleadPendingLeads(limit: number): Promise<PendingSmartleadLead[]> {
+export async function findSmartleadPendingLeads(
+  limit: number,
+  workspaceId: string,
+): Promise<PendingSmartleadLead[]> {
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const sql = getSql();
   const rows = await sql`
@@ -66,7 +69,8 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
            l.recommended_service,
            COALESCE(l.synced_to_smartlead, false) AS already_synced
     FROM leads l
-    WHERE COALESCE(l.synced_to_smartlead, false) = false
+    WHERE l.workspace_id = ${workspaceId}
+      AND COALESCE(l.synced_to_smartlead, false) = false
       AND l.enrichment_status = 'completed'
       AND l.enriched_at >= NOW() - INTERVAL '7 days'
       AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
@@ -100,12 +104,13 @@ export async function findSmartleadPendingLeads(limit: number): Promise<PendingS
   }));
 }
 
-export async function countSmartleadPending(): Promise<number> {
+export async function countSmartleadPending(workspaceId: string): Promise<number> {
   const sql = getSql();
   const rows = await sql`
     SELECT COUNT(*)::int AS c
     FROM leads l
-    WHERE COALESCE(l.synced_to_smartlead, false) = false
+    WHERE l.workspace_id = ${workspaceId}
+      AND COALESCE(l.synced_to_smartlead, false) = false
       AND l.enrichment_status = 'completed'
       AND l.enriched_at >= NOW() - INTERVAL '7 days'
       AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
@@ -119,7 +124,7 @@ export async function countSmartleadPending(): Promise<number> {
   return Number((rows as Array<Record<string, unknown>>)[0]?.c ?? 0);
 }
 
-export async function markSmartleadSynced(ids: string[]): Promise<number> {
+export async function markSmartleadSynced(ids: string[], workspaceId: string): Promise<number> {
   if (!ids.length) return 0;
   const sql = getSql();
   const updated = await sql`
@@ -137,6 +142,7 @@ export async function markSmartleadSynced(ids: string[]): Promise<number> {
         ),
         updated_at = NOW()
     WHERE id = ANY(${ids}::bigint[])
+      AND workspace_id = ${workspaceId}
     RETURNING id
   `;
   return (updated as Array<Record<string, unknown>>).length;
@@ -186,6 +192,7 @@ function mapSmartleadLead(lead: PendingSmartleadLead): SmartleadLeadInput {
 
 export async function syncEnrichedSmartleadLeads(input: {
   campaignId: string;
+  workspaceId: string;
   selected: number;
   leads: PendingSmartleadLead[];
   enrichmentErrors?: SmartleadEnrichmentFailure[];
@@ -246,7 +253,7 @@ export async function syncEnrichedSmartleadLeads(input: {
         };
 
   const processed = syncResult.processedIds.length
-    ? await markSmartleadSynced(syncResult.processedIds)
+    ? await markSmartleadSynced(syncResult.processedIds, input.workspaceId)
     : 0;
 
   return {
@@ -262,12 +269,14 @@ export async function syncEnrichedSmartleadLeads(input: {
 
 export async function runSmartleadSyncBatch(input: {
   campaignId: string;
+  workspaceId: string;
   limit: number;
 }): Promise<SmartleadBatchSummary> {
-  const pending = await findSmartleadPendingLeads(input.limit);
+  const pending = await findSmartleadPendingLeads(input.limit, input.workspaceId);
   const enrichment = await validateSmartleadReadyLeads(pending);
   return syncEnrichedSmartleadLeads({
     campaignId: input.campaignId,
+    workspaceId: input.workspaceId,
     selected: pending.length,
     leads: enrichment.leads,
     enrichmentErrors: enrichment.failures,

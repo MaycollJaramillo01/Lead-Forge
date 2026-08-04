@@ -26,6 +26,16 @@ interface ProviderRow {
   avg_leads: string;
 }
 
+/**
+ * Panel de agencia: métricas del motor de captura completo, a propósito SIN
+ * filtro de subcuenta. Es el equivalente al dashboard de agencia frente al de
+ * subcuenta, y mide si el pipeline llega a los 2.000 leads/día en total.
+ *
+ * No hay fuga entre clientes porque la ruta es exclusiva del dueño: cualquier
+ * otro usuario, incluido un admin de subcuenta, se va a /dashboard. Si algún
+ * día este panel se abre a más gente, todas las consultas de abajo necesitan
+ * workspace_id antes.
+ */
 export default async function StatsPage() {
   const session = await requireApprovedSession();
   if (!session) redirect("/login");

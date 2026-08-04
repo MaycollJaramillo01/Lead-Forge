@@ -7,6 +7,8 @@ import {
 } from "@/lib/email-enrichment/batch";
 import { HunterRetryableError, type HunterResult } from "@/lib/providers/hunter";
 
+const WS = "11111111-1111-4111-8111-111111111111";
+
 function candidates(count: number): EmailBatchCandidate[] {
   return Array.from({ length: count }, (_, index) => ({
     id: String(index + 1),
@@ -15,6 +17,7 @@ function candidates(count: number): EmailBatchCandidate[] {
     email: null,
     ownerEmail: null,
     attempts: 1,
+    workspaceId: WS,
   }));
 }
 

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const WS = "11111111-1111-4111-8111-111111111111";
 
 const { auth, getSmartleadDashboard } = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -43,7 +45,7 @@ const dashboard = {
 
 describe("GET /api/export/smartlead/status", () => {
   beforeEach(() => {
-    auth.mockReset().mockResolvedValue({ user: { id: "user-1", approved: true } });
+    auth.mockReset().mockResolvedValue({ user: { id: "user-1", approved: true, workspaceId: "11111111-1111-4111-8111-111111111111" } });
     getSmartleadDashboard.mockReset().mockResolvedValue(dashboard);
   });
 

@@ -18,6 +18,9 @@ export interface EmailBatchCandidate {
   email: string | null;
   ownerEmail: string | null;
   attempts: number;
+  /** Subcuenta dueña del lead; viaja con el candidato para que cada UPDATE
+   *  posterior siga acotado aunque el lote se procese fuera de una sesión. */
+  workspaceId: string;
 }
 
 export interface EmailBatchUpdate {
@@ -108,7 +111,7 @@ async function persistCandidate(
           email_enrichment_next_attempt_at = ${update.nextAttemptAt ?? null},
           enriched_at = NOW(),
           updated_at = NOW()
-      WHERE id = ${candidate.id}
+      WHERE id = ${candidate.id} AND workspace_id = ${candidate.workspaceId}
     `;
     return;
   }
@@ -131,7 +134,7 @@ async function persistCandidate(
         email_enrichment_error = ${update.error ?? null},
         email_enrichment_next_attempt_at = ${update.nextAttemptAt ?? null},
         updated_at = NOW()
-    WHERE id = ${candidate.id}
+    WHERE id = ${candidate.id} AND workspace_id = ${candidate.workspaceId}
   `;
 }
 
@@ -143,6 +146,7 @@ async function releaseCandidates(
   if (!candidates.length) return;
   const sql = getSql();
   const ids = candidates.map((candidate) => candidate.id);
+  const workspaceIds = [...new Set(candidates.map((candidate) => candidate.workspaceId))];
   await sql`
     UPDATE leads
     SET email_enrichment_status = 'pending',
@@ -150,6 +154,7 @@ async function releaseCandidates(
         email_enrichment_next_attempt_at = ${nextAttemptAt},
         updated_at = NOW()
     WHERE id = ANY(${ids}::bigint[])
+      AND workspace_id = ANY(${workspaceIds}::uuid[])
       AND email_enrichment_status = 'processing'
   `;
 }
@@ -271,14 +276,18 @@ export async function processEmailCandidates(
   return summary;
 }
 
-export async function claimEmailCandidates(limit: number): Promise<EmailBatchCandidate[]> {
+export async function claimEmailCandidates(
+  limit: number,
+  workspaceId: string,
+): Promise<EmailBatchCandidate[]> {
   const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
   const sql = getSql();
   const rows = await sql`
     WITH candidates AS (
       SELECT id
       FROM leads
-      WHERE email_enrichment_status IN ('pending', 'retryable')
+      WHERE workspace_id = ${workspaceId}
+        AND email_enrichment_status IN ('pending', 'retryable')
         AND (email_enrichment_next_attempt_at IS NULL OR email_enrichment_next_attempt_at <= NOW())
         AND email_verification_status <> 'verified'
         AND (
@@ -299,7 +308,8 @@ export async function claimEmailCandidates(limit: number): Promise<EmailBatchCan
     FROM candidates
     WHERE l.id = candidates.id
     RETURNING l.id::text AS id, l.name, l.website, l.email,
-              l.owner_email, l.email_enrichment_attempts
+              l.owner_email, l.email_enrichment_attempts,
+              l.workspace_id::text AS workspace_id
   `;
   return (rows as Array<Record<string, unknown>>).map((row) => ({
     id: String(row.id),
@@ -308,10 +318,14 @@ export async function claimEmailCandidates(limit: number): Promise<EmailBatchCan
     email: row.email ? String(row.email) : null,
     ownerEmail: row.owner_email ? String(row.owner_email) : null,
     attempts: Number(row.email_enrichment_attempts ?? 1),
+    workspaceId: String(row.workspace_id),
   }));
 }
 
-export async function runEmailEnrichmentBatch(limit: number): Promise<EmailBatchSummary> {
-  const candidates = await claimEmailCandidates(limit);
+export async function runEmailEnrichmentBatch(
+  limit: number,
+  workspaceId: string,
+): Promise<EmailBatchSummary> {
+  const candidates = await claimEmailCandidates(limit, workspaceId);
   return processEmailCandidates(candidates);
 }

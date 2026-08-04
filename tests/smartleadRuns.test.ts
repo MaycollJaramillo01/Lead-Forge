@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
 
@@ -10,6 +10,8 @@ import {
   SmartleadQueueCapacityError,
 } from "@/lib/smartlead-runs";
 
+const WS = "11111111-1111-4111-8111-111111111111";
+
 describe("Smartlead queue tracking", () => {
   beforeEach(() => {
     sql.mockReset();
@@ -20,7 +22,7 @@ describe("Smartlead queue tracking", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ active_runs: 1, queued_leads: 175, ready_leads: 500 }]);
 
-    await expect(getSmartleadQueueState()).resolves.toEqual({
+    await expect(getSmartleadQueueState(WS)).resolves.toEqual({
       activeRuns: 1,
       queuedLeads: 175,
       readyLeads: 500,
@@ -42,6 +44,7 @@ describe("Smartlead queue tracking", () => {
     await expect(createSmartleadSyncRun({
       campaignId: "3742871",
       requestedBy: "47b21cea-6130-4124-8a95-207ace84477c",
+      workspaceId: WS,
       requestedCount: 200,
     })).rejects.toBeInstanceOf(SmartleadQueueCapacityError);
     expect(sql).toHaveBeenCalledTimes(4);
@@ -73,6 +76,7 @@ describe("Smartlead queue tracking", () => {
       campaignId: "3742871",
       campaignName: "Prueba",
       requestedBy: "47b21cea-6130-4124-8a95-207ace84477c",
+      workspaceId: WS,
       requestedCount: 200,
     });
 
@@ -101,6 +105,7 @@ describe("Smartlead queue tracking", () => {
     await expect(createSmartleadSyncRun({
       campaignId: "3742871",
       requestedBy: "47b21cea-6130-4124-8a95-207ace84477c",
+      workspaceId: WS,
       requestedCount: 100,
     })).rejects.toMatchObject({
       queue: expect.objectContaining({ readyLeads: 80, availableLeads: 80 }),

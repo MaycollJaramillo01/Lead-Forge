@@ -10,7 +10,9 @@ export const SMARTLEAD_MAX_QUEUED_LEADS = 400;
 export const SMARTLEAD_MAX_BATCH_SIZE = 400;
 
 const ACTIVE_STATUSES = ["queued", "enriching", "sending"] as const;
-const QUEUE_LOCK_KEY = "smartlead-sync-capacity";
+// Un lock por subcuenta: con la cola ya separada, un lock global haria que la
+// reserva de capacidad de un cliente bloqueara la de otro sin motivo.
+const queueLockKey = (workspaceId: string) => `smartlead-sync-capacity:${workspaceId}`;
 
 export type SmartleadRunStatus =
   | "queued"
@@ -93,7 +95,7 @@ function isoValue(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-async function expireStaleRuns() {
+async function expireStaleRuns(workspaceId: string) {
   const sql = getSql();
   await sql`
     UPDATE smartlead_sync_runs
@@ -101,7 +103,8 @@ async function expireStaleRuns() {
         error = COALESCE(error, 'La ejecución dejó de reportar progreso durante 4 horas.'),
         completed_at = COALESCE(completed_at, NOW()),
         updated_at = NOW()
-    WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+    WHERE workspace_id = ${workspaceId}
+      AND status = ANY(${ACTIVE_STATUSES}::text[])
       AND updated_at < NOW() - INTERVAL '4 hours'
   `;
 }
@@ -142,14 +145,15 @@ function queueStateFromRow(row: Record<string, unknown>): SmartleadQueueState {
   };
 }
 
-async function readQueueState(): Promise<SmartleadQueueState> {
+async function readQueueState(workspaceId: string): Promise<SmartleadQueueState> {
   const sql = getSql();
   const rows = await sql`
     SELECT
       (
         SELECT COUNT(*)::int
         FROM smartlead_sync_runs
-        WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+        WHERE workspace_id = ${workspaceId}
+          AND status = ANY(${ACTIVE_STATUSES}::text[])
       ) AS active_runs,
       (
         SELECT COALESCE(SUM(
@@ -162,12 +166,14 @@ async function readQueueState(): Promise<SmartleadQueueState> {
           )
         ), 0)::int
         FROM smartlead_sync_runs
-        WHERE status = ANY(${ACTIVE_STATUSES}::text[])
+        WHERE workspace_id = ${workspaceId}
+          AND status = ANY(${ACTIVE_STATUSES}::text[])
       ) AS queued_leads,
       (
         SELECT COUNT(*)::int
         FROM leads l
-        WHERE COALESCE(l.synced_to_smartlead, false) = false
+        WHERE l.workspace_id = ${workspaceId}
+          AND COALESCE(l.synced_to_smartlead, false) = false
           AND l.enrichment_status = 'completed'
           AND l.enriched_at >= NOW() - INTERVAL '7 days'
           AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
@@ -182,11 +188,11 @@ async function readQueueState(): Promise<SmartleadQueueState> {
   return queueStateFromRow((rows as Array<Record<string, unknown>>)[0] ?? {});
 }
 
-async function acquireQueueLock(): Promise<string | null> {
+async function acquireQueueLock(workspaceId: string): Promise<string | null> {
   const sql = getSql();
   const rows = await sql`
     INSERT INTO task_locks (lock_key, locked_at, expires_at)
-    VALUES (${QUEUE_LOCK_KEY}, NOW(), NOW() + INTERVAL '15 seconds')
+    VALUES (${queueLockKey(workspaceId)}, NOW(), NOW() + INTERVAL '15 seconds')
     ON CONFLICT (lock_key) DO UPDATE
     SET locked_at = EXCLUDED.locked_at,
         expires_at = EXCLUDED.expires_at
@@ -196,30 +202,31 @@ async function acquireQueueLock(): Promise<string | null> {
   return isoValue((rows as Array<Record<string, unknown>>)[0]?.locked_at);
 }
 
-async function releaseQueueLock(lockedAt: string) {
+async function releaseQueueLock(workspaceId: string, lockedAt: string) {
   const sql = getSql();
   await sql`
     DELETE FROM task_locks
-    WHERE lock_key = ${QUEUE_LOCK_KEY}
+    WHERE lock_key = ${queueLockKey(workspaceId)}
       AND locked_at = ${lockedAt}::timestamptz
   `;
 }
 
-export async function getSmartleadQueueState(): Promise<SmartleadQueueState> {
-  await expireStaleRuns();
-  return readQueueState();
+export async function getSmartleadQueueState(workspaceId: string): Promise<SmartleadQueueState> {
+  await expireStaleRuns(workspaceId);
+  return readQueueState(workspaceId);
 }
 
 export async function createSmartleadSyncRun(input: {
   campaignId: string;
   campaignName?: string | null;
   requestedBy: string;
+  workspaceId: string;
   requestedCount: number;
 }): Promise<{ run: SmartleadRunRecord; queue: SmartleadQueueState }> {
-  await expireStaleRuns();
-  const lockedAt = await acquireQueueLock();
+  await expireStaleRuns(input.workspaceId);
+  const lockedAt = await acquireQueueLock(input.workspaceId);
   if (!lockedAt) {
-    const queue = await readQueueState();
+    const queue = await readQueueState(input.workspaceId);
     throw new SmartleadQueueCapacityError({
       ...queue,
       blocked: true,
@@ -228,7 +235,7 @@ export async function createSmartleadSyncRun(input: {
   }
 
   try {
-    const queue = await readQueueState();
+    const queue = await readQueueState(input.workspaceId);
     const wouldOverflow = input.requestedCount > queue.availableLeads;
     if (queue.blocked || wouldOverflow) {
       throw new SmartleadQueueCapacityError({
@@ -245,6 +252,7 @@ export async function createSmartleadSyncRun(input: {
         campaign_id,
         campaign_name,
         requested_by,
+        workspace_id,
         requested_count,
         status
       )
@@ -252,6 +260,7 @@ export async function createSmartleadSyncRun(input: {
         ${input.campaignId},
         ${input.campaignName ?? null},
         ${input.requestedBy}::uuid,
+        ${input.workspaceId}::uuid,
         ${input.requestedCount},
         'queued'
       )
@@ -302,7 +311,7 @@ export async function createSmartleadSyncRun(input: {
     };
   } finally {
     try {
-      await releaseQueueLock(lockedAt);
+      await releaseQueueLock(input.workspaceId, lockedAt);
     } catch (error) {
       console.error("[smartlead-queue] Could not release capacity lock", error);
     }
@@ -413,11 +422,11 @@ function mapRun(row: Record<string, unknown>): SmartleadRunRecord {
   };
 }
 
-export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
-  await expireStaleRuns();
+export async function getSmartleadDashboard(workspaceId: string): Promise<SmartleadDashboard> {
+  await expireStaleRuns(workspaceId);
   const sql = getSql();
   const [queue, totalsRows, chartRows, runRows] = await Promise.all([
-    readQueueState(),
+    readQueueState(workspaceId),
     sql`
       SELECT
         COUNT(*) FILTER (
@@ -463,6 +472,7 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
             AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
         )::int AS ready_to_send
       FROM leads l
+      WHERE l.workspace_id = ${workspaceId}
     `,
     sql`
       WITH days AS (
@@ -475,20 +485,23 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
       enriched AS (
         SELECT date_trunc('day', enriched_at) AS day, COUNT(*)::int AS count
         FROM leads
-        WHERE enrichment_status = 'completed'
+        WHERE workspace_id = ${workspaceId}
+          AND enrichment_status = 'completed'
           AND enriched_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
         GROUP BY 1
       ),
       sent AS (
         SELECT date_trunc('day', smartlead_synced_at) AS day, COUNT(*)::int AS count
         FROM leads
-        WHERE smartlead_synced_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
+        WHERE workspace_id = ${workspaceId}
+          AND smartlead_synced_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
         GROUP BY 1
       ),
       failed AS (
         SELECT date_trunc('day', updated_at) AS day, COUNT(*)::int AS count
         FROM leads
-        WHERE enrichment_status = 'failed'
+        WHERE workspace_id = ${workspaceId}
+          AND enrichment_status = 'failed'
           AND updated_at >= date_trunc('day', NOW()) - INTERVAL '6 days'
         GROUP BY 1
       )
@@ -517,6 +530,7 @@ export async function getSmartleadDashboard(): Promise<SmartleadDashboard> {
              started_at,
              completed_at
       FROM smartlead_sync_runs
+      WHERE workspace_id = ${workspaceId}
       ORDER BY created_at DESC
       LIMIT 12
     `,

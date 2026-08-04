@@ -115,8 +115,12 @@ export const runSmartleadSync = inngest.createFunction(
     }
 
     const runId = typeof event.data.runId === "string" ? event.data.runId : null;
+    // La subcuenta viaja en el evento: sin ella el envio tomaria leads de
+    // cualquier cliente y los mandaria a la campana de otro.
+    const workspaceId = typeof event.data.workspaceId === "string" ? event.data.workspaceId : null;
+    if (!workspaceId) throw new Error("smartlead/sync.requested sin workspaceId");
     const pending = await step.run("select-smartlead-leads", () =>
-      findSmartleadPendingLeads(event.data.limit),
+      findSmartleadPendingLeads(event.data.limit, workspaceId),
     );
     console.info("[smartlead-sync] selected leads", {
       runId,
@@ -148,6 +152,7 @@ export const runSmartleadSync = inngest.createFunction(
     const summary = await step.run("export-ready-leads-to-smartlead", () =>
       syncEnrichedSmartleadLeads({
         campaignId: event.data.campaignId,
+        workspaceId,
         selected: pending.length,
         leads: validation.leads,
         enrichmentErrors: validation.failures,

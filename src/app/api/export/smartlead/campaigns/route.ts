@@ -8,10 +8,12 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const [result, pendingLeads] = await Promise.all([
     listSmartleadCampaigns(),
-    countSmartleadPending(),
+    countSmartleadPending(workspaceId),
   ]);
 
   if (!result.ok) {

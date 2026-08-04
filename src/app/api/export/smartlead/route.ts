@@ -26,6 +26,8 @@ export async function POST(request: Request) {
   if (!isAdminSession(session)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const limited = await rateLimit(
     `smartlead-export:${session.user?.id ?? "anon"}`,
@@ -54,6 +56,7 @@ export async function POST(request: Request) {
       campaignId: parsed.data.campaignId,
       campaignName: parsed.data.campaignName,
       requestedBy: session.user!.id!,
+      workspaceId,
       requestedCount: parsed.data.limit,
     });
   } catch (error) {
@@ -73,6 +76,7 @@ export async function POST(request: Request) {
       data: {
         runId: queuedRun.run.id,
         campaignId: parsed.data.campaignId,
+        workspaceId,
         limit: parsed.data.limit,
         requestedBy: session.user?.id,
       },

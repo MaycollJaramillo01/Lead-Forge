@@ -6,6 +6,26 @@ import { OWNER_USER_ID } from "@/lib/auth/owner";
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await requireApprovedSession();
   if (!session) redirect("/login");
+
+  // Sin subcuenta no hay nada que mostrar: cada página consulta por
+  // workspace_id y devolvería 403 o vacío. Se dice por qué en vez de dejar el
+  // panel entero roto sin explicación.
+  if (!session.user?.workspaceId) {
+    return (
+      <main className="grid min-h-screen place-items-center p-8">
+        <div className="max-w-md text-center">
+          <h1 className="font-display text-2xl font-semibold tracking-[-0.03em]">
+            Tu cuenta todavía no tiene subcuenta asignada
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Un administrador debe agregarte a un espacio de trabajo para que
+            puedas ver leads y campañas.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <AppShell isAdmin={session.user?.role === "admin"} isOwner={session.user?.id === OWNER_USER_ID}>
       {children}

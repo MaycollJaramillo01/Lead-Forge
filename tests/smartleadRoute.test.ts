@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const WS = "11111111-1111-4111-8111-111111111111";
 
 const {
   send,
@@ -32,7 +34,7 @@ const {
   send: vi.fn().mockResolvedValue({ ids: ["evt_123"] }),
   rateLimit: vi.fn().mockResolvedValue({ allowed: true, count: 1 }),
   auth: vi.fn().mockResolvedValue({
-    user: { id: "user-1", approved: true, role: "admin" },
+    user: { id: "user-1", approved: true, role: "admin", workspaceId: "11111111-1111-4111-8111-111111111111" },
   }),
   recordSecurityEvent: vi.fn().mockResolvedValue(undefined),
   createSmartleadSyncRun: vi.fn().mockResolvedValue({
@@ -73,7 +75,7 @@ describe("POST /api/export/smartlead", () => {
     send.mockClear();
     rateLimit.mockReset().mockResolvedValue({ allowed: true, count: 1 });
     auth.mockReset().mockResolvedValue({
-      user: { id: "user-1", approved: true, role: "admin" },
+      user: { id: "user-1", approved: true, role: "admin", workspaceId: "11111111-1111-4111-8111-111111111111" },
     });
     recordSecurityEvent.mockClear();
     createSmartleadSyncRun.mockReset().mockResolvedValue({
@@ -96,9 +98,17 @@ describe("POST /api/export/smartlead", () => {
       runId: "run-1",
       eventIds: ["evt_123"],
     });
+    // workspaceId tiene que viajar en el evento: el cron corre sin sesión y sin
+    // él tomaría leads de cualquier cliente para la campaña de otro.
     expect(send).toHaveBeenCalledWith({
       name: "smartlead/sync.requested",
-      data: { runId: "run-1", campaignId: "3742871", limit: 200, requestedBy: "user-1" },
+      data: {
+        runId: "run-1",
+        campaignId: "3742871",
+        workspaceId: WS,
+        limit: 200,
+        requestedBy: "user-1",
+      },
     });
     expect(attachSmartleadEvent).toHaveBeenCalledWith("run-1", "evt_123");
   });

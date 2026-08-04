@@ -9,9 +9,11 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   try {
-    const dashboard = await getSmartleadDashboard();
+    const dashboard = await getSmartleadDashboard(workspaceId);
     return NextResponse.json(dashboard, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });

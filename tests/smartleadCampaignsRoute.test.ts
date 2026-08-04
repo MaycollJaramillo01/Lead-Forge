@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const WS = "11111111-1111-4111-8111-111111111111";
 
 const { listSmartleadCampaigns, countSmartleadPending, requireApprovedSession } = vi.hoisted(() => ({
   listSmartleadCampaigns: vi.fn(),
   countSmartleadPending: vi.fn().mockResolvedValue(0),
-  requireApprovedSession: vi.fn().mockResolvedValue({ user: { id: "user-1", approved: true } }),
+  requireApprovedSession: vi.fn().mockResolvedValue({ user: { id: "user-1", approved: true, workspaceId: "11111111-1111-4111-8111-111111111111" } }),
 }));
 
 vi.mock("@/lib/smartlead", () => ({ listSmartleadCampaigns }));
@@ -16,13 +18,13 @@ describe("GET /api/export/smartlead/campaigns", () => {
   beforeEach(() => {
     listSmartleadCampaigns.mockReset();
     countSmartleadPending.mockReset().mockResolvedValue(362);
-    requireApprovedSession.mockReset().mockResolvedValue({ user: { id: "user-1", approved: true } });
+    requireApprovedSession.mockReset().mockResolvedValue({ user: { id: "user-1", approved: true, workspaceId: "11111111-1111-4111-8111-111111111111" } });
   });
 
   it("returns the campaign list and pending count for an authenticated user", async () => {
     listSmartleadCampaigns.mockResolvedValueOnce({
       ok: true,
-      campaigns: [{ id: "3742871", name: "Campaña Prueba LeadForge", status: "DRAFTED" }],
+      campaigns: [{ id: "3742871", name: "CampaÃ±a Prueba LeadForge", status: "DRAFTED" }],
     });
 
     const response = await GET();
@@ -30,7 +32,7 @@ describe("GET /api/export/smartlead/campaigns", () => {
 
     expect(response.status).toBe(200);
     expect(body).toEqual({
-      campaigns: [{ id: "3742871", name: "Campaña Prueba LeadForge", status: "DRAFTED" }],
+      campaigns: [{ id: "3742871", name: "CampaÃ±a Prueba LeadForge", status: "DRAFTED" }],
       pendingLeads: 362,
     });
   });

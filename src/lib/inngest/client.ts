@@ -1,10 +1,20 @@
 import { EventSchemas, Inngest } from "inngest";
 
 type Events = {
+  // scrape/task.requested no lleva workspaceId: la subcuenta ya vive en la
+  // fila de scrape_tasks y el runner la lee de ahi.
   "scrape/task.requested": { data: { taskId: string } };
-  "email/enrichment.batch.requested": { data: { limit: number; requestedBy?: string } };
+  "email/enrichment.batch.requested": {
+    data: { limit: number; workspaceId?: string; requestedBy?: string };
+  };
   "smartlead/sync.requested": {
-    data: { runId?: string; campaignId: string; limit: number; requestedBy?: string };
+    data: {
+      runId?: string;
+      campaignId: string;
+      workspaceId: string;
+      limit: number;
+      requestedBy?: string;
+    };
   };
 };
 
