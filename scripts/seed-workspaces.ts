@@ -31,29 +31,33 @@ console.log(`\n2/3 Migrating all existing data to workspace ${clusterId} (Cluste
 const l = await db`
   UPDATE leads SET workspace_id = ${clusterId}
   WHERE workspace_id IS NULL
+  RETURNING id
 `;
-console.log(`  leads affected: ${l.rows_estimate}`);
+console.log(`  leads affected: ${l.length}`);
 
 // Scrape tasks
 const t = await db`
   UPDATE scrape_tasks SET workspace_id = ${clusterId}
   WHERE workspace_id IS NULL
+  RETURNING id
 `;
-console.log(`  scrape_tasks affected: ${t.rows_estimate}`);
+console.log(`  scrape_tasks affected: ${t.length}`);
 
 // Export history
 const e = await db`
   UPDATE export_history SET workspace_id = ${clusterId}
   WHERE workspace_id IS NULL
+  RETURNING id
 `;
-console.log(`  export_history affected: ${e.rows_estimate}`);
+console.log(`  export_history affected: ${e.length}`);
 
 // Smartlead sync runs
 const s = await db`
   UPDATE smartlead_sync_runs SET workspace_id = ${clusterId}
   WHERE workspace_id IS NULL
+  RETURNING id
 `;
-console.log(`  smartlead_sync_runs affected: ${s.rows_estimate}`);
+console.log(`  smartlead_sync_runs affected: ${s.length}`);
 
 // 3. Assign Maycoll.jaramillo@gmail.com as admin to all workspaces
 console.log("\n3/3 Assigning MaycollJaramillo as admin to all workspaces...");
