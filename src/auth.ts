@@ -16,7 +16,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.approved = true;
       }
       // Revalidate role + approval against the DB so a revoked user loses access
-      // without waiting for the JWT to expire.
+      // without waiting for the JWT to expire. Also resolve active workspace.
       if (token.id) {
         try {
           const sql = getSql();
@@ -26,10 +26,34 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const current = rows[0];
           token.approved = current?.approved === true;
           token.role = token.approved ? (current?.role as string) || "user" : "user";
+
+          // Resolve active workspace: prefer persisted selection, else first membership.
+          if (token.approved) {
+            const wsRows = (await sql`
+              SELECT w.id, w.name
+              FROM workspace_members wm
+              JOIN workspaces w ON w.id = wm.workspace_id
+              WHERE wm.user_id = ${token.id as string}
+              ORDER BY wm.added_at ASC
+            `) as Array<Record<string, unknown>>;
+            const persisted = token.workspaceId
+              ? wsRows.find((r) => r.id === token.workspaceId)
+              : undefined;
+            const active = persisted ?? wsRows[0];
+            if (active) {
+              token.workspaceId = active.id as string;
+              token.workspaceName = active.name as string;
+            } else {
+              token.workspaceId = undefined;
+              token.workspaceName = undefined;
+            }
+          }
         } catch (err) {
           console.error("[auth] jwt revalidation failed:", err);
           token.approved = false;
           token.role = "user";
+          token.workspaceId = undefined;
+          token.workspaceName = undefined;
         }
       }
       return token;
@@ -39,6 +63,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         (session.user as { id?: string }).id = token.id as string | undefined;
         (session.user as { role?: string }).role = (token.role as string) || "user";
         (session.user as { approved?: boolean }).approved = token.approved === true;
+        (session.user as { workspaceId?: string }).workspaceId =
+          token.workspaceId as string | undefined;
+        (session.user as { workspaceName?: string }).workspaceName =
+          token.workspaceName as string | undefined;
       }
       return session;
     },

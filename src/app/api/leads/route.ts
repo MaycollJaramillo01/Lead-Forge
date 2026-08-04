@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
   const ip = clientIp(req.headers) ?? "unknown";
   const rl = await rateLimit(`list-leads:${ip}`, 120, 60);
   if (!rl.allowed) {
@@ -26,7 +28,7 @@ export async function GET(req: Request) {
     );
   }
   const query = parsed.data;
-  const qc = buildLeadsQueryConditions(query);
+  const qc = buildLeadsQueryConditions({ ...query, workspaceId });
   const { conditions, values: baseValues, index, taskJoin, nameSelect, phoneSelect, sourceSelect, createdAtSelect } = qc;
   const pageSize = query.pageSize ?? query.take;
   const offset = query.page ? (query.page - 1) * pageSize : query.skip;

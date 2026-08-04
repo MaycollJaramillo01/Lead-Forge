@@ -252,6 +252,8 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   const startedAt = performance.now();
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const ip = clientIp(req.headers) ?? "unknown";
   const rl = await rateLimit(`leads-export:${ip}`, 5, 60);
@@ -278,7 +280,7 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   const shouldReserve =
     allowReservation && (query.reserve ?? (format === "email" || format === "call"));
 
-const qc = buildLeadsQueryConditions(query);
+const qc = buildLeadsQueryConditions({ ...query, workspaceId });
   const { conditions, values: baseValues, index, taskJoin, nameSelect, phoneSelect } = qc;
   const emailReady = `(NULLIF(COALESCE(l.owner_email, l.email), '') IS NOT NULL AND l.email_verification_status = 'verified')`;
   const callContactable = `(l.phone_e164 ~ '^\\+[1-9][0-9]{7,14}$')`;
@@ -342,6 +344,7 @@ const qc = buildLeadsQueryConditions(query);
           updated_at = NOW()
       WHERE id = ANY(${ids}::bigint[])
         AND outreach_status = 'not_contacted'
+        AND workspace_id = ${workspaceId}
       RETURNING id::text AS id
     `;
     const claimedIds = new Set(
@@ -360,8 +363,8 @@ const qc = buildLeadsQueryConditions(query);
       DELETE FROM export_history
       WHERE exported_at < NOW() - INTERVAL '365 days'
     )
-    INSERT INTO export_history (user_id, task_ids, leads_count, filename)
-    VALUES (${session.user!.id!}, ${taskIds}::uuid[], ${rows.length}, ${filename})
+    INSERT INTO export_history (user_id, task_ids, leads_count, filename, workspace_id)
+    VALUES (${session.user!.id!}, ${taskIds}::uuid[], ${rows.length}, ${filename}, ${workspaceId})
   `;
   await recordSecurityEvent({
     actorUserId: session.user!.id!,

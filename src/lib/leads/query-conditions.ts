@@ -31,6 +31,7 @@ export interface BuildConditionsInput {
   service?: string;
   task?: string;
   format?: string;
+  workspaceId?: string;
 }
 
 export function buildLeadsQueryConditions(
@@ -40,6 +41,13 @@ export function buildLeadsQueryConditions(
   const conditions = ["LOWER(COALESCE(l.source, '')) <> 'yelp'"];
   const values: unknown[] = [];
   let index = initialIndex;
+
+  // Multi-tenant isolation: scope every leads query to the active workspace.
+  // We push first so subsequent positional params keep their expected index.
+  if (input.workspaceId) {
+    conditions.push(`l.workspace_id = $${index++}`);
+    values.push(input.workspaceId);
+  }
   let taskJoin = "";
   let nameSelect = "l.name";
   let phoneSelect = "l.phone";

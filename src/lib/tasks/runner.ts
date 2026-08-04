@@ -260,7 +260,7 @@ async function auditDiscoveredLeads(
   return filterLeadsForPersistence(dedupeAndRankLeads(enriched), requirePhone);
 }
 
-async function persistLead(taskId: string, lead: PreparedLead): Promise<string> {
+async function persistLead(taskId: string, lead: PreparedLead, workspaceId?: string): Promise<string> {
   const sql = getSql();
   const category = lead.latinoSignal
     ? `${lead.raw.category} · ${lead.latinoSignal}`
@@ -274,7 +274,7 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
       latitude, longitude, opportunity_score, website_fit_score,
       ads_fit_score, contactability_score, opportunity_band,
       score_breakdown, score_version, audit_data, source_metadata,
-      audited_at, last_seen_at, updated_at
+      audited_at, last_seen_at, updated_at, workspace_id
     ) VALUES (
       ${taskId}, ${lead.raw.source}, ${lead.raw.business_name}, ${lead.normalizedName}, ${lead.dedupeKey},
       ${lead.normalizedPhone || null}, ${lead.normalizedWebsite || null}, ${lead.raw.email || null},
@@ -298,7 +298,8 @@ async function persistLead(taskId: string, lead: PreparedLead): Promise<string> 
       ${JSON.stringify(lead.score.scoreBreakdown)}::jsonb, 2,
       ${lead.audit ? JSON.stringify(lead.audit) : null}::jsonb,
       ${JSON.stringify({ sourceId: lead.raw.source_id, rawTags: lead.raw.raw_tags })}::jsonb,
-      ${lead.audit ? new Date() : null}, NOW(), NOW()
+      ${lead.audit ? new Date() : null}, NOW(), NOW(),
+      ${workspaceId ?? null}
     )
     ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
@@ -347,8 +348,11 @@ export async function ingestDiscoveredLeads(
   leads: NormalizedLead[],
   requirePhone = false,
 ): Promise<number> {
+  const sql = getSql();
+  const wsRows = await sql`SELECT workspace_id FROM scrape_tasks WHERE id = ${taskId} LIMIT 1`;
+  const workspaceId = (wsRows[0] as Record<string, unknown> | undefined)?.workspace_id as string | null | undefined;
   const ranked = await auditDiscoveredLeads(leads, requirePhone);
-  for (const lead of ranked) await persistLead(taskId, lead);
+  for (const lead of ranked) await persistLead(taskId, lead, workspaceId ?? undefined);
   return ranked.length;
 }
 

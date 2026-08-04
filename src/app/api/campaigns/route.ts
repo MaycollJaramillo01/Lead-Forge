@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   // Each search fans out to external providers; cap task creation per user.
   const rl = await rateLimit(`campaigns:${session.user?.id ?? "anon"}`, 30, 60);
@@ -45,6 +47,7 @@ export async function POST(req: Request) {
       centerLon: data.centerLon,
       requirePhone: data.requirePhone,
       dailyNicheKey: data.dailyNicheKey,
+      workspaceId,
     });
     return NextResponse.json(
       { taskId, status: "queued", leadsCount: 0 },
@@ -59,11 +62,14 @@ export async function POST(req: Request) {
 export async function GET() {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
   const sql = getSql();
   const tasks = await sql`
     SELECT id, keyword, location, provider, status, leads_count,
            attempt_count, review_reason, created_at, finished_at
     FROM scrape_tasks
+    WHERE workspace_id = ${workspaceId}
     ORDER BY created_at DESC
     LIMIT 100
   `;

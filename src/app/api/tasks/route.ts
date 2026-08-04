@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const workspaceId = session.user?.workspaceId;
+  if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
   const sql = getSql();
   const id = new URL(req.url).searchParams.get("id");
 
@@ -15,7 +17,7 @@ export async function GET(req: Request) {
       SELECT id, keyword, location, provider, status, leads_count,
              attempt_count, review_reason, created_at, finished_at
       FROM scrape_tasks
-      WHERE id = ${id}
+      WHERE id = ${id} AND workspace_id = ${workspaceId}
       LIMIT 1
     `;
     const [task] = rows as Array<Record<string, unknown>>;
@@ -30,6 +32,7 @@ export async function GET(req: Request) {
     SELECT id, keyword, location, provider, status, leads_count,
            attempt_count, review_reason, created_at, finished_at
     FROM scrape_tasks
+    WHERE workspace_id = ${workspaceId}
     ORDER BY created_at DESC
     LIMIT 50
   `;

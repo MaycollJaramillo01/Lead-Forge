@@ -18,6 +18,8 @@ export interface ScrapeTaskPayload {
   dailyNicheKey?: string;
   /** Fecha (YYYY-MM-DD) de la corrida de captura en volumen que la encoló. */
   volumeBatchKey?: string;
+  /** Workspace al que pertenece la tarea y los leads que genere. */
+  workspaceId?: string;
 }
 
 export function taskLocation(input: ScrapeTaskPayload): string {
@@ -48,10 +50,11 @@ export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<strin
     : input.industry;
   const rows = await sql`
     INSERT INTO scrape_tasks (
-      keyword, location, provider, status, sources, request_payload
+      keyword, location, provider, status, sources, request_payload, workspace_id
     ) VALUES (
       ${keyword}, ${location}, ${input.provider}, 'queued',
-      ARRAY['openstreetmap', 'geoapify'], ${JSON.stringify(input)}::jsonb
+      ARRAY['openstreetmap', 'geoapify'], ${JSON.stringify(input)}::jsonb,
+      ${input.workspaceId ?? null}
     )
     RETURNING id
   `;
