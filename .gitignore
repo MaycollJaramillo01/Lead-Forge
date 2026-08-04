@@ -11,3 +11,5 @@ output/*.csv
 *.backup.gz
 .claude
 .env*
+# contexto interno para agentes de IA: nunca se commitea (ver .context/README.md)
+.context
