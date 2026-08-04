@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/app-shell";
 import { redirect } from "next/navigation";
 import { requireApprovedSession } from "@/lib/security/session";
+import { listAccessibleWorkspaces } from "@/lib/workspaces";
 import { OWNER_USER_ID } from "@/lib/auth/owner";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -26,8 +27,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
     );
   }
 
+  const workspaces = await listAccessibleWorkspaces(session.user.id!);
+
   return (
-    <AppShell isAdmin={session.user?.role === "admin"} isOwner={session.user?.id === OWNER_USER_ID}>
+    <AppShell
+      isAdmin={session.user?.role === "admin"}
+      isOwner={session.user?.id === OWNER_USER_ID}
+      workspaces={workspaces}
+      activeWorkspaceId={session.user.workspaceId}
+    >
       {children}
     </AppShell>
   );

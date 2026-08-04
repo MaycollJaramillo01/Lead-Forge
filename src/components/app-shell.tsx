@@ -13,6 +13,8 @@ import {
   TrendingUp,
   UsersRound,
 } from "lucide-react";
+import { WorkspaceSwitcher } from "@/components/workspace-switcher";
+import type { WorkspaceRef } from "@/lib/workspaces";
 
 const NAV = [
   { href: "/dashboard", label: "Resumen", mobileLabel: "Resumen", hint: "Pulso del sistema", icon: LayoutDashboard },
@@ -30,10 +32,14 @@ export function AppShell({
   children,
   isAdmin = false,
   isOwner = false,
+  workspaces = [],
+  activeWorkspaceId = "",
 }: {
   children: React.ReactNode;
   isAdmin?: boolean;
   isOwner?: boolean;
+  workspaces?: WorkspaceRef[];
+  activeWorkspaceId?: string;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -80,7 +86,11 @@ export function AppShell({
               </span>
             </Link>
 
-            <nav aria-label="Navegación principal" className="mt-8 flex-1 space-y-1">
+            <div className="mt-6">
+              <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} />
+            </div>
+
+            <nav aria-label="Navegación principal" className="mt-6 flex-1 space-y-1">
               <p className="px-4 pb-2 text-[10px] font-semibold tracking-[0.18em] text-white/[0.25]">ESPACIO DE TRABAJO</p>
               {desktopNav.map((item) => {
                 const active = isActive(pathname, item.href);
@@ -178,6 +188,9 @@ export function AppShell({
                 >
                   <span className="h-[1.25px] w-5 bg-foreground rounded-full relative after:absolute after:inset-0 after:rotate-90 after:bg-foreground after:rounded-full -rotate-45" />
                 </button>
+              </div>
+              <div className="px-5 pb-4" onClick={(event) => event.stopPropagation()}>
+                <WorkspaceSwitcher workspaces={workspaces} activeId={activeWorkspaceId} />
               </div>
               <nav className="flex-1 overflow-y-auto px-5 pb-10 pt-2 space-y-1" onClick={closeMenu}>
                 {desktopNav.map((item, index) => (

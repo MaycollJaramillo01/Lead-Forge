@@ -3,17 +3,26 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { clientIp, isLoginBlocked, recordLoginAttempt } from "@/lib/security/rate-limit";
 import { getSql } from "@/lib/db";
+import { listAccessibleWorkspaces } from "@/lib/workspaces";
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = (user as { id?: string }).id;
         token.role = (user as { role?: string }).role ?? "user";
         token.approved = true;
+      }
+
+      // Cambio de subcuenta. Solo se anota la intención: la validación contra
+      // las subcuentas accesibles ocurre abajo, contra la base, para que un id
+      // inventado no otorgue acceso.
+      if (trigger === "update") {
+        const requested = (session as { workspaceId?: unknown } | undefined)?.workspaceId;
+        if (typeof requested === "string") token.workspaceId = requested;
       }
       // Revalidate role + approval against the DB so a revoked user loses access
       // without waiting for the JWT to expire. Also resolve active workspace.
@@ -27,15 +36,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           token.approved = current?.approved === true;
           token.role = token.approved ? (current?.role as string) || "user" : "user";
 
-          // Resolve active workspace: prefer persisted selection, else first membership.
+          // Subcuenta activa: se conserva la elegida SOLO si sigue estando
+          // entre las accesibles; si no, cae a la primera. Esto es lo que
+          // convierte el cambio de subcuenta en algo seguro y lo que revoca el
+          // acceso en cuanto se quita una membresía, sin esperar al JWT.
           if (token.approved) {
-            const wsRows = (await sql`
-              SELECT w.id, w.name
-              FROM workspace_members wm
-              JOIN workspaces w ON w.id = wm.workspace_id
-              WHERE wm.user_id = ${token.id as string}
-              ORDER BY wm.added_at ASC
-            `) as Array<Record<string, unknown>>;
+            const wsRows = await listAccessibleWorkspaces(token.id as string);
             const persisted = token.workspaceId
               ? wsRows.find((r) => r.id === token.workspaceId)
               : undefined;

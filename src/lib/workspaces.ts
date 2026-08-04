@@ -1,8 +1,34 @@
 import { getSql } from "@/lib/db";
+import { OWNER_USER_ID } from "@/lib/auth/owner";
 
 export interface WorkspaceRef {
   id: string;
   name: string;
+}
+
+/**
+ * Subcuentas a las que un usuario puede entrar, en el orden en que se muestran
+ * en el selector. El dueño las ve todas aunque no sea miembro; el resto, solo
+ * aquellas donde tiene membresía.
+ *
+ * Es la única fuente de verdad de "a dónde puede cambiar": el server action de
+ * cambio valida contra esta lista, así que un id enviado a mano no sirve.
+ */
+export async function listAccessibleWorkspaces(userId: string): Promise<WorkspaceRef[]> {
+  const sql = getSql();
+  const rows = userId === OWNER_USER_ID
+    ? await sql`SELECT id::text AS id, name FROM workspaces ORDER BY name`
+    : await sql`
+        SELECT w.id::text AS id, w.name
+        FROM workspace_members wm
+        JOIN workspaces w ON w.id = wm.workspace_id
+        WHERE wm.user_id = ${userId}
+        ORDER BY w.name
+      `;
+  return (rows as Array<Record<string, unknown>>).map((row) => ({
+    id: String(row.id),
+    name: String(row.name),
+  }));
 }
 
 /** Todas las subcuentas, para los procesos de fondo que no tienen sesión. */
