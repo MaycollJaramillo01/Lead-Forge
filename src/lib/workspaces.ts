@@ -31,6 +31,14 @@ export async function listAccessibleWorkspaces(userId: string): Promise<Workspac
   }));
 }
 
+/** Nombre de una subcuenta, para poder decir en pantalla sobre cuál se opera. */
+export async function getWorkspaceName(workspaceId: string): Promise<string | null> {
+  const sql = getSql();
+  const rows = await sql`SELECT name FROM workspaces WHERE id = ${workspaceId} LIMIT 1`;
+  const row = (rows as Array<Record<string, unknown>>)[0];
+  return row ? String(row.name) : null;
+}
+
 /** Todas las subcuentas, para los procesos de fondo que no tienen sesión. */
 export async function listWorkspaces(): Promise<WorkspaceRef[]> {
   const sql = getSql();

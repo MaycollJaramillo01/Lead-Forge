@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { getOutreachReadiness } from "@/lib/outreach/readiness";
 import { getWorkspaceId } from "@/lib/security/session";
+import { getWorkspaceName } from "@/lib/workspaces";
 import { EmailBatchButton } from "./email-batch-button";
 import { LaneReadinessPanel } from "./lane-readiness";
 import { SmartleadExportButton } from "./smartlead-export-button";
@@ -40,7 +41,14 @@ const exportCards = [
 export default async function ExportsPage() {
   const workspaceId = await getWorkspaceId();
   if (!workspaceId) redirect("/login");
-  const readiness = await getOutreachReadiness(workspaceId);
+  const [readiness, workspaceName] = await Promise.all([
+    getOutreachReadiness(workspaceId),
+    getWorkspaceName(workspaceId),
+  ]);
+  // Mismo bloqueador que muestra el panel de arriba: son los leads que un lote
+  // de enriquecimiento podría convertir en exportables.
+  const enrichable = readiness.email.blockers
+    .find((blocker) => blocker.label === "Con sitio web, sin email todavía")?.count ?? 0;
   return (
     <div className="space-y-5">
       <header>
@@ -54,9 +62,9 @@ export default async function ExportsPage() {
       <section className="card-ink p-6 sm:p-7">
         <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Email en lote</p>
         <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Primero encuentra; después verifica.</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch toma los scores más altos sin email, prioriza decision-makers de Hunter y deja MX-only separado de mailbox-verified. Si llega al presupuesto o recibe 429/timeout, libera el resto como pendiente reintentable.</p>
-        <div className="mt-5 flex flex-wrap items-center gap-5">
-          <EmailBatchButton />
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch toma los scores más altos sin email de esta subcuenta, prioriza decision-makers de Hunter y deja MX-only separado de mailbox-verified. Si llega al presupuesto o recibe 429/timeout, libera el resto como pendiente reintentable.</p>
+        <div className="mt-5 flex flex-wrap items-start gap-5">
+          <EmailBatchButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
           <p className="flex items-center gap-2 text-xs text-ink-muted"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>
         </div>
       </section>
