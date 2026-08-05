@@ -2,15 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 
-const { send, rateLimit, requireApprovedSession } = vi.hoisted(() => ({
+const { send, rateLimit, requireApprovedSession, getWorkspaceId } = vi.hoisted(() => ({
   send: vi.fn(),
   rateLimit: vi.fn(),
   requireApprovedSession: vi.fn(),
+  getWorkspaceId: vi.fn(),
 }));
 
 vi.mock("@/lib/inngest/client", () => ({ inngest: { send } }));
 vi.mock("@/lib/security/rate-limit", () => ({ rateLimit }));
-vi.mock("@/lib/security/session", () => ({ requireApprovedSession }));
+vi.mock("@/lib/security/session", () => ({ requireApprovedSession, getWorkspaceId }));
 
 import { POST } from "@/app/api/leads/enrich-email-batch/route";
 
@@ -29,6 +30,7 @@ describe("POST /api/leads/enrich-email-batch", () => {
     requireApprovedSession.mockReset().mockResolvedValue({
       user: { id: "user-1", approved: true, workspaceId: WORKSPACE },
     });
+    getWorkspaceId.mockReset().mockResolvedValue(WORKSPACE);
   });
 
   // El lote es de agencia por decisión de producto: el evento sale SIN
@@ -56,6 +58,7 @@ describe("POST /api/leads/enrich-email-batch", () => {
 
   it("runs for a session without an active workspace", async () => {
     requireApprovedSession.mockResolvedValueOnce({ user: { id: "user-1", approved: true } });
+    getWorkspaceId.mockResolvedValueOnce(null);
 
     const response = await POST(request({ limit: 200 }));
 
