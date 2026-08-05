@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { INDUSTRIES } from "@/lib/industry/map";
 import { useTaskPolling } from "./task-polling";
-import type { SearchCountry } from "./campaign-workspace";
+import { COUNTRY_UI, type SearchCountry } from "./campaign-workspace";
 
 export function CampaignForm({ country }: { country: SearchCountry }) {
+  const ui = COUNTRY_UI[country];
   const router = useRouter();
   const startTaskPolling = useTaskPolling();
   const [submitting, setSubmitting] = useState(false);
@@ -70,16 +71,16 @@ export function CampaignForm({ country }: { country: SearchCountry }) {
       <div className="mb-6 max-w-2xl">
         <p className="eyebrow">Búsqueda general</p>
         <h2 className="mt-2 font-display text-2xl tracking-[-0.025em]">Explora cualquier nicho por ubicación.</h2>
-        <p className="mt-2 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, {country === "GB" ? "región o código postal" : "estado o ZIP"}.</p>
+        <p className="mt-2 leading-6 text-muted-foreground">Usa OpenStreetMap como fuente persistente y limita la búsqueda por ciudad, {ui.regionLabel.toLowerCase()} o {ui.zipLabel.toLowerCase()}.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <label className="sm:col-span-2 lg:col-span-1"><span className="label">Industria</span><select name="industry" required className="input">
             {INDUSTRIES.map((i) => <option key={i.slug} value={i.slug}>{i.name}</option>)}
         </select></label>
-        <label><span className="label">Ciudad</span><input name="city" placeholder={country === "GB" ? "London" : "Dallas"} className="input" /></label>
-        <label><span className="label">{country === "GB" ? "Región" : "Estado"}</span><input name="state" placeholder={country === "GB" ? "Greater London" : "TX"} maxLength={country === "GB" ? 100 : 2} className="input" /></label>
-        <label><span className="label">{country === "GB" ? "Código postal" : "ZIP"}</span><input name="zip" placeholder={country === "GB" ? "SW1A 1AA" : "75201"} className="input uppercase" /></label>
+        <label><span className="label">Ciudad</span><input name="city" placeholder={ui.cityPlaceholder} className="input" /></label>
+        <label><span className="label">{ui.regionLabel}</span><input name="state" placeholder={ui.regionPlaceholder} maxLength={ui.regionMax} className="input" /></label>
+        <label><span className="label">{ui.zipLabel}</span><input name="zip" placeholder={ui.zipPlaceholder} className="input uppercase" /></label>
         <label><span className="label">Radio</span><input name="radiusKm" placeholder="10 km" inputMode="numeric" className="input" /></label>
       </div>
 

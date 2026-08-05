@@ -29,7 +29,9 @@ export function toE164(
   country: string | null | undefined = "US",
 ): string | null {
   if (!value) return null;
-  const fallbackCountry = country === "GB" ? "GB" : "US";
+  // ES tiene su propio prefijo (+34) y longitud: sin esto un fijo de 9 dígitos
+  // se intentaba parsear como número de EE. UU. y se descartaba por inválido.
+  const fallbackCountry = country === "GB" || country === "ES" ? country : "US";
   const parsed = parsePhoneNumberFromString(value, fallbackCountry);
   return parsed && parsed.isValid() ? parsed.number : null;
 }
@@ -126,6 +128,14 @@ const CANADA_SINGLE_ZONE_BY_PROVINCE: Record<string, string> = {
   YT: "America/Whitehorse",
   NT: "America/Yellowknife",
 };
+
+/**
+ * Provincias españolas en horario canario (UTC+0/+1), una hora menos que la
+ * península. Se comparan en mayúsculas, tal como llega `region` normalizada.
+ */
+const CANARY_REGIONS = new Set([
+  "CANARIAS", "ISLAS CANARIAS", "LAS PALMAS", "SANTA CRUZ DE TENERIFE",
+]);
 
 /** Ciudades canadienses grandes en provincias multi-huso, resueltas explícitamente. */
 const CANADA_CITY_ZONES: Record<string, Record<string, string>> = {
@@ -330,6 +340,12 @@ export function resolveLeadTimeZone(
   }
   if (country === "GB") return "Europe/London";
   const normalizedRegion = region?.trim().toUpperCase() ?? "";
+  if (country === "ES") {
+    // ponytail: España tiene dos husos. Las coordenadas (que OSM casi siempre
+    // trae) ya ganaron arriba; esto solo cubre el lead sin coordenadas, y ahí
+    // Canarias se reconoce por provincia. El resto es peninsular/Baleares.
+    return CANARY_REGIONS.has(normalizedRegion) ? "Atlantic/Canary" : "Europe/Madrid";
+  }
   if (country === "CA") {
     return CANADA_SINGLE_ZONE_BY_PROVINCE[normalizedRegion]
       ?? CANADA_CITY_ZONES[normalizedRegion]?.[cityKey(city)]

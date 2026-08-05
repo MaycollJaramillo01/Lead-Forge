@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getIndustry, type OsmTagFilter } from "@/lib/industry/map";
+import { normalizeName } from "@/lib/normalize";
 import { logUsage, requestHash } from "@/lib/usage/log";
 import type {
   DiscoveryParams,
@@ -147,7 +148,10 @@ export function parseOverpassResponse(
 ): NormalizedLead[] {
   const industry = getIndustry(industrySlug);
   const broad = industry?.broadOsm ?? [];
-  const hints = (industry?.nameHints ?? []).map((h) => h.toLowerCase());
+  // normalizeName (no toLowerCase a secas) porque pliega acentos: con la
+  // comparación cruda "Pensión Ana" no contiene "pension" y todo el
+  // alojamiento español con tilde se caía del nicho.
+  const hints = (industry?.nameHints ?? []).map(normalizeName).filter(Boolean);
   const now = new Date().toISOString();
   const out: NormalizedLead[] = [];
   for (const el of json.elements ?? []) {
@@ -159,8 +163,8 @@ export function parseOverpassResponse(
     if (broad.length) {
       const isSpecific = (industry?.osm ?? []).some((f) => tagMatches(tags, f));
       if (!isSpecific && broad.some((f) => tagMatches(tags, f))) {
-        const lower = name.toLowerCase();
-        if (!hints.some((h) => lower.includes(h))) continue;
+        const folded = normalizeName(name);
+        if (!hints.some((h) => folded.includes(h))) continue;
       }
     }
     const lat = el.lat ?? el.center?.lat;

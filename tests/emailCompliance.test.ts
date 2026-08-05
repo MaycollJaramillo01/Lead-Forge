@@ -36,12 +36,13 @@ describe("emailEligibility", () => {
 });
 
 describe("emailEligibilitySql (espejo SQL de la misma regla)", () => {
-  it("contiene las tres ramas de país y el requisito de email_source_url", () => {
+  it("contiene las cuatro ramas de país y el requisito de email_source_url", () => {
     const sql = emailEligibilitySql("l");
     expect(sql).toContain("'US'");
     expect(sql).toContain("'CA'");
     expect(sql).toContain("'GB'");
-    expect(sql.match(/email_source_url/g)?.length).toBe(2); // CA y GB, nunca US
+    expect(sql).toContain("'ES'");
+    expect(sql.match(/email_source_url/g)?.length).toBe(3); // CA, GB y ES, nunca US
   });
 
   it("refleja el flag de GB", () => {

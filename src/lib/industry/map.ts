@@ -4,6 +4,8 @@
  * (to build Overpass QL). Each `osm` entry is a list of {k,v} tag filters; a
  * lead matches if it carries ANY of them. `v: "*"` means "key present, any value".
  */
+import { normalizeName } from "@/lib/normalize";
+
 export interface OsmTagFilter {
   k: string;
   v?: string; // omit or "*" => any value
@@ -247,6 +249,54 @@ export const INDUSTRIES: IndustryDef[] = [
     naics: "441120",
     osm: [{ k: "shop", v: "car" }],
   },
+  // ── Hospitalidad ────────────────────────────────────────────────────
+  // OSM no distingue hotel / hostal / resort: casi todo el alojamiento con
+  // recepción cae en tourism=hotel. La separación real la hace el nombre, que
+  // en España es explícito ("Hostal Rosa", "Camping Playa", "… Resort & Spa"),
+  // así que cada nicho usa tourism=hotel como tag amplio + sus propios
+  // nameHints. Un tag específico (guest_house, camp_site…) salta ese chequeo.
+  {
+    slug: "hotels",
+    name: "Hoteles",
+    naics: "721110",
+    osm: [{ k: "tourism", v: "hotel" }],
+  },
+  {
+    slug: "hostales",
+    name: "Hostales y pensiones",
+    naics: "721191",
+    osm: [
+      { k: "tourism", v: "guest_house" },
+      { k: "tourism", v: "hostel" },
+      { k: "tourism", v: "motel" },
+    ],
+    broadOsm: [{ k: "tourism", v: "hotel" }],
+    nameHints: [
+      "hostal", "hostel", "pension", "pensio", "fonda", "posada", "hospederia",
+      "casa rural", "casa de huespedes", "albergue", "guest house", "bed and breakfast",
+    ],
+  },
+  {
+    slug: "campings",
+    name: "Campings",
+    naics: "721211",
+    osm: [
+      { k: "tourism", v: "camp_site" },
+      { k: "tourism", v: "caravan_site" },
+      { k: "tourism", v: "camp_pitch" },
+    ],
+  },
+  {
+    slug: "resorts",
+    name: "Resorts",
+    naics: "721110",
+    osm: [{ k: "leisure", v: "resort" }, { k: "tourism", v: "resort" }],
+    broadOsm: [{ k: "tourism", v: "hotel" }],
+    nameHints: [
+      "resort", "balneario", "spa", "thalasso", "complejo turistico",
+      "aparthotel", "apartahotel", "club de vacaciones", "villas",
+    ],
+  },
 ];
 
 export function getIndustry(slug: string): IndustryDef | undefined {
@@ -263,8 +313,12 @@ export function getIndustry(slug: string): IndustryDef | undefined {
 export function industryMatchesText(slug: string, ...texts: Array<string | null | undefined>): boolean {
   const industry = getIndustry(slug);
   if (!industry) return false;
-  const haystack = texts.filter(Boolean).join(" ").toLowerCase();
+  // Mismo plegado de acentos que usa el adaptador de Overpass: sin él,
+  // "Pensión"/"Cámping" no casan con sus propios hints.
+  const haystack = normalizeName(texts.filter(Boolean).join(" "));
   if (!haystack) return false;
-  const needles = [industry.name.toLowerCase(), industry.slug, ...(industry.nameHints ?? [])];
+  const needles = [industry.name, industry.slug, ...(industry.nameHints ?? [])]
+    .map(normalizeName)
+    .filter(Boolean);
   return needles.some((needle) => haystack.includes(needle));
 }

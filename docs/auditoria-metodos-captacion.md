@@ -538,6 +538,7 @@ infracción para organizaciones) y en PECR sin ninguna base.
 | US | CAN-SPAM (opt-out) | Elegible; baja funcional y remitente identificado son obligación de la plataforma de envío |
 | CA | CASL (consentimiento) | Solo emails con `email_source_url` — publicación visible, CASL s.10(9)(b). **Emails de Hunter quedan excluidos**: una dirección derivada de terceros no cumple esa vía |
 | GB | PECR + UK GDPR | **Bloqueado por defecto**: los sole traders cuentan como personas y no podemos distinguirlos. `EMAIL_COMPLIANCE_ALLOW_GB=true` lo habilita cuando el operador defina su criterio |
+| ES | LSSI-CE art. 21 + RGPD | **Bloqueado por defecto**, el régimen más duro: el correo comercial no solicitado exige consentimiento previo expreso o relación contractual previa, y no existe la vía "corporate subscriber" británica. `EMAIL_COMPLIANCE_ALLOW_ES=true` lo habilita y aun así exige `email_source_url`. El canal por defecto en España es la llamada |
 
 La regla se aplica en el export de campaña, en el panel (nuevo bloqueador
 "Sin base legal de email (CASL/PECR)") y el enriquecimiento se extendió a

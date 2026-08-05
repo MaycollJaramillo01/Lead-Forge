@@ -7,7 +7,7 @@ export const createCampaignSchema = z
   .object({
     name: z.string().min(1).optional(),
     industry: z.enum(industrySlugs),
-    country: z.enum(["US", "GB", "CA"]).default("US"),
+    country: z.enum(["US", "GB", "CA", "ES"]).default("US"),
     state: z.string().min(1).max(100).optional(),
     city: z.string().min(1).optional(),
     zip: z.string().max(10).optional(),
@@ -26,6 +26,10 @@ export const createCampaignSchema = z
     // Provincia canadiense: código de 2 letras (ON, QC, BC...), igual que US.
     if (d.country === "CA" && d.state && d.state.length !== 2) context.addIssue({ code: z.ZodIssueCode.custom, path: ["state"], message: "invalid Canadian province" });
     if (d.country === "CA" && d.zip && !/^[A-Z]\d[A-Z]\s*\d[A-Z]\d$/i.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid Canadian postal code" });
+    // España: el "state" es la provincia por nombre (Illes Balears, Málaga...),
+    // no un código de 2 letras. El CP son 5 dígitos y los dos primeros son el
+    // código de provincia: 01-52, así que 00xxx y 53xxx+ no existen.
+    if (d.country === "ES" && d.zip && !/^(0[1-9]|[1-4]\d|5[0-2])\d{3}$/.test(d.zip)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["zip"], message: "invalid Spanish postal code" });
     if (!(d.city || d.zip || (d.centerLat != null && d.centerLon != null && d.radiusKm != null))) context.addIssue({ code: z.ZodIssueCode.custom, message: "Provide a city, a zip, or center+radiusKm to bound the search." });
   });
 

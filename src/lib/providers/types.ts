@@ -1,5 +1,5 @@
 /** Países soportados de punta a punta: descubrimiento, normalización y outreach. */
-export type SupportedCountry = "US" | "GB" | "CA";
+export type SupportedCountry = "US" | "GB" | "CA" | "ES";
 
 export interface NormalizedLead {
   source: string;

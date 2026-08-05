@@ -7,7 +7,7 @@ console.log("=== Seed workspaces ===");
 const workspaces = [
   { name: "Cluster", slug: "cluster" },
   { name: "Test1", slug: "test1" },
-  { name: "Test2", slug: "test2" },
+  { name: "MAO AGENCY", slug: "mao-agency" },
 ];
 
 const created: Record<string, string> = {};

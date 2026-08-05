@@ -21,8 +21,20 @@ import type { SupportedCountry } from "@/lib/providers/types";
  *   fiable, GB queda BLOQUEADO por defecto; se habilita con
  *   EMAIL_COMPLIANCE_ALLOW_GB=true cuando el operador haya definido su
  *   criterio de filtrado de sole traders y su base PECR.
+ * - ES (LSSI-CE art. 21 + RGPD): el régimen más duro de los cuatro. El correo
+ *   comercial no solicitado exige consentimiento previo expreso o relación
+ *   contractual previa; no existe la vía "corporate subscriber" británica y los
+ *   autónomos son personas físicas a efectos de RGPD. ES queda BLOQUEADO por
+ *   defecto y, al habilitarlo con EMAIL_COMPLIANCE_ALLOW_ES=true, sigue
+ *   exigiendo email publicado visiblemente. El canal por defecto en España es
+ *   la llamada, no el email.
  */
-export type EmailBasis = "can_spam_opt_out" | "casl_implied_publication" | "pecr_corporate" | "blocked";
+export type EmailBasis =
+  | "can_spam_opt_out"
+  | "casl_implied_publication"
+  | "pecr_corporate"
+  | "lssi_published"
+  | "blocked";
 
 export interface EmailEligibility {
   allowed: boolean;
@@ -33,6 +45,10 @@ export interface EmailEligibility {
 
 export function gbEmailEnabled(): boolean {
   return process.env.EMAIL_COMPLIANCE_ALLOW_GB === "true";
+}
+
+export function esEmailEnabled(): boolean {
+  return process.env.EMAIL_COMPLIANCE_ALLOW_ES === "true";
 }
 
 export function emailEligibility(lead: {
@@ -66,6 +82,18 @@ export function emailEligibility(lead: {
       ? { allowed: true, basis: "pecr_corporate", reason: null }
       : { allowed: false, basis: "blocked", reason: "PECR: sin evidencia de publicación visible" };
   }
+  if (country === "ES") {
+    if (!esEmailEnabled()) {
+      return {
+        allowed: false,
+        basis: "blocked",
+        reason: "LSSI art. 21: exportación ES deshabilitada (EMAIL_COMPLIANCE_ALLOW_ES)",
+      };
+    }
+    return published
+      ? { allowed: true, basis: "lssi_published", reason: null }
+      : { allowed: false, basis: "blocked", reason: "LSSI art. 21: sin evidencia de publicación visible" };
+  }
   return { allowed: false, basis: "blocked", reason: `País sin marco de email definido: ${country}` };
 }
 
@@ -76,9 +104,11 @@ export function emailEligibility(lead: {
  */
 export function emailEligibilitySql(alias = "l"): string {
   const gb = gbEmailEnabled() ? "TRUE" : "FALSE";
+  const es = esEmailEnabled() ? "TRUE" : "FALSE";
   return `(
     COALESCE(${alias}.country, 'US') = 'US'
     OR (COALESCE(${alias}.country, 'US') = 'CA' AND NULLIF(TRIM(${alias}.email_source_url), '') IS NOT NULL)
     OR (COALESCE(${alias}.country, 'US') = 'GB' AND ${gb} AND NULLIF(TRIM(${alias}.email_source_url), '') IS NOT NULL)
+    OR (COALESCE(${alias}.country, 'US') = 'ES' AND ${es} AND NULLIF(TRIM(${alias}.email_source_url), '') IS NOT NULL)
   )`;
 }

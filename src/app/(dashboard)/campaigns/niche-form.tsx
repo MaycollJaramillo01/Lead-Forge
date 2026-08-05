@@ -2,14 +2,29 @@
 
 import { useState } from "react";
 import { useTaskPolling } from "./task-polling";
-import type { SearchCountry } from "./campaign-workspace";
+import { COUNTRY_UI, type SearchCountry } from "./campaign-workspace";
 
-const NICHES = [
-  { slug: "cleaning", label: "Cleaning" },
-  { slug: "roofing", label: "Roofing" },
-  { slug: "contractors", label: "Construcción" },
-  { slug: "landscaping", label: "Landscaping" },
-];
+/** El lote rápido de España es hospitalidad; el de US/GB, oficios. */
+const NICHES_BY_COUNTRY: Record<SearchCountry, Array<{ slug: string; label: string }>> = {
+  US: [
+    { slug: "cleaning", label: "Cleaning" },
+    { slug: "roofing", label: "Roofing" },
+    { slug: "contractors", label: "Construcción" },
+    { slug: "landscaping", label: "Landscaping" },
+  ],
+  GB: [
+    { slug: "cleaning", label: "Cleaning" },
+    { slug: "roofing", label: "Roofing" },
+    { slug: "contractors", label: "Construcción" },
+    { slug: "landscaping", label: "Landscaping" },
+  ],
+  ES: [
+    { slug: "hotels", label: "Hoteles" },
+    { slug: "hostales", label: "Hostales" },
+    { slug: "campings", label: "Campings" },
+    { slug: "resorts", label: "Resorts" },
+  ],
+};
 
 type NicheStatus = {
   status: "idle" | "queued" | "running" | "done" | "error";
@@ -19,6 +34,8 @@ type NicheStatus = {
 };
 
 export function NicheForm({ country }: { country: SearchCountry }) {
+  const ui = COUNTRY_UI[country];
+  const NICHES = NICHES_BY_COUNTRY[country];
   const startTaskPolling = useTaskPolling();
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
@@ -83,14 +100,14 @@ export function NicheForm({ country }: { country: SearchCountry }) {
         <label><span className="label">Ciudad</span><input
           value={city}
           onChange={(e) => setCity(e.target.value)}
-          placeholder={country === "GB" ? "London" : "Dallas"}
+          placeholder={ui.cityPlaceholder}
           className="input"
         /></label>
-        <label><span className="label">{country === "GB" ? "Región" : "Estado"}</span><input
+        <label><span className="label">{ui.regionLabel}</span><input
           value={state}
           onChange={(e) => setState(country === "US" ? e.target.value.toUpperCase() : e.target.value)}
-          placeholder={country === "GB" ? "Greater London" : "TX"}
-          maxLength={country === "GB" ? 100 : 2}
+          placeholder={ui.regionPlaceholder}
+          maxLength={ui.regionMax}
           className="input"
         /></label>
       </div>

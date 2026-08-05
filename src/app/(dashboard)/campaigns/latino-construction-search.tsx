@@ -8,7 +8,9 @@ import { getDailyNiche } from "@/lib/markets/dailyNiche";
 import { useTaskPolling } from "./task-polling";
 import type { SearchCountry } from "./campaign-workspace";
 
-export function DailyNicheSearch({ country }: { country: SearchCountry }) {
+// España no tiene mercados definidos para el nicho del día: se excluye acá para
+// que el compilador exija el guard en quien renderiza este componente.
+export function DailyNicheSearch({ country }: { country: Exclude<SearchCountry, "ES"> }) {
   const startTaskPolling = useTaskPolling();
   const [marketIndex, setMarketIndex] = useState("0");
   const [loading, setLoading] = useState(false);

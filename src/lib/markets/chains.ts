@@ -87,6 +87,38 @@ const CHAIN_NAMES: string[] = [
   "pizza express", "caffe nero", "wimpy", "timpson", "kwik fit",
   "national tyres", "formula one autocentres", "barclays", "natwest",
   "lloyds bank", "hsbc", "nationwide building society",
+  // ── Cadenas hoteleras en España ────────────────────────────────────
+  // Regla al agregar: la marca debe ser inconfundible como cadena. Cuando el
+  // nombre es una palabra corriente ("sol", "riu", "nh", "occidental"), va
+  // acompañada ("hotel riu", "nh collection") porque el matcher busca la marca
+  // como palabra suelta y si no arrastraría PyMEs legítimas — "NH Roofing" en
+  // New Hampshire o "Camping El Riu" en Cataluña. Para esas marcas el respaldo
+  // real es el tag `brand` de OSM, que las propiedades de cadena sí llevan.
+  "melia", "melia hotels", "sol by melia", "innside", "tryp", "paradores",
+  "parador de", "nh hotels", "nh hoteles", "nh hotel", "nh collection",
+  "barcelo", "occidental hotels", "occidental hotel",
+  "iberostar", "hotel riu", "riu hotels", "riu palace", "riu plaza",
+  "eurostars", "hotusa", "exe hotels", "vincci", "vincci hoteles",
+  "sercotel", "hotel silken", "hesperia", "catalonia hotels", "abba hotel",
+  "abba hoteles", "ilunion", "room mate", "petit palace", "high tech hotels",
+  "h10", "h10 hotels", "senator hotel", "senator hotels", "playa senator",
+  // En España el nombre va "Hotel <Marca> <sitio>", no "<Marca> Hotels": sin
+  // estas variantes se colaba "Hotel Senator Marbella Spa" (Playa Senator).
+  "hotel senator", "hotel occidental", "hotel nh", "hotel cordial",
+  "hotel palladium", "hotel barcelo", "hotel melia",
+  "globales", "ohtels", "medplaya", "blue sea hotels", "be live hotels",
+  "bahia principe", "grupo pinero", "palladium hotel", "palladium hotels",
+  "hard rock hotel", "lopesan", "servatur", "dreamplace", "spring hotels",
+  "hoteles cordial", "seaside hotels", "princess hotels", "marina d or",
+  "magic costa blanca", "medplaya hotels", "best hotels", "artiem",
+  "only you hotel", "vp hotels", "pierre vacances", "marriott", "ac hotels",
+  "hotel ibis", "ibis budget", "ibis styles", "novotel", "mercure", "accor",
+  "sofitel", "intercontinental", "crowne plaza", "wyndham",
+  "ramada", "four seasons hotel", "radisson", "b b hotels", "premier inn",
+  "travelodge", "eurostars hotel company",
+  // Hostels y campings de cadena
+  "generator hostels", "safestay", "a o hostels", "st christopher s inns",
+  "yelloh village", "kampaoh", "vacanceselect", "roan camping",
 ];
 
 /**

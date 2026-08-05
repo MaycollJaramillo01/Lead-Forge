@@ -2,8 +2,9 @@
  * Detecta (y con --apply elimina) leads que son cadenas nacionales/franquicias.
  * El nicho de Lead-Forge son PyMEs; ver src/lib/markets/chains.ts.
  *
- *   npx tsx scripts/purge-chain-leads.ts            # solo reporta
- *   npx tsx scripts/purge-chain-leads.ts --apply    # elimina (task_leads cae en cascada)
+ *   npx tsx scripts/purge-chain-leads.ts                        # solo reporta, todas las subcuentas
+ *   npx tsx scripts/purge-chain-leads.ts --workspace mao-agency # acota a una subcuenta
+ *   npx tsx scripts/purge-chain-leads.ts --apply                # elimina (task_leads cae en cascada)
  */
 import "dotenv/config";
 import { detectNationalChain } from "../src/lib/markets/chains";
@@ -11,11 +12,25 @@ import { getSql } from "../src/lib/db";
 
 async function main() {
   const apply = process.argv.includes("--apply");
+  // Sin --workspace el barrido es global: al ampliar la lista de cadenas eso
+  // puede borrar leads de subcuentas ajenas a lo que se está revisando.
+  const workspaceFlag = process.argv.indexOf("--workspace");
+  const workspaceSlug = workspaceFlag === -1 ? null : process.argv[workspaceFlag + 1];
+  if (workspaceFlag !== -1 && !workspaceSlug) throw new Error("--workspace necesita un slug.");
+
   const sql = getSql();
-  const rows = await sql`
-    SELECT id, name, website, source_metadata->'rawTags' AS raw_tags
-    FROM leads
-  ` as Array<{ id: string; name: string; website: string | null; raw_tags: Record<string, unknown> | null }>;
+  const rows = (workspaceSlug
+    ? await sql`
+        SELECT l.id, l.name, l.website, l.source_metadata->'rawTags' AS raw_tags
+        FROM leads l JOIN workspaces w ON w.id = l.workspace_id
+        WHERE w.slug = ${workspaceSlug}
+      `
+    : await sql`
+        SELECT id, name, website, source_metadata->'rawTags' AS raw_tags
+        FROM leads
+      `) as Array<{ id: string; name: string; website: string | null; raw_tags: Record<string, unknown> | null }>;
+
+  console.log(workspaceSlug ? `Subcuenta: ${workspaceSlug}` : "Subcuenta: todas");
 
   const chains: Array<{ id: string; name: string; reason: string }> = [];
   const byReason = new Map<string, number>();

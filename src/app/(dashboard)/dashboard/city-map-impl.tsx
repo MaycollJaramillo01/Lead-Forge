@@ -33,7 +33,7 @@ function CityMarker({ city, total, withPhone, withEmail, country }: {
 }) {
   const phonePct = total > 0 ? Math.round((withPhone / total) * 100) : 0;
   const emailPct = total > 0 ? Math.round((withEmail / total) * 100) : 0;
-  const countryName = country === "US" ? "EE. UU." : country === "CA" ? "Canadá" : country === "GB" ? "Reino Unido" : country;
+  const countryName = country === "US" ? "EE. UU." : country === "CA" ? "Canadá" : country === "GB" ? "Reino Unido" : country === "ES" ? "España" : country;
 
   return (
     <Popup maxWidth={280} minWidth={220}>

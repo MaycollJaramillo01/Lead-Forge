@@ -32,9 +32,9 @@ export function last7(phone: string | null | undefined): string {
 }
 
 export function normalizeZip(raw: string | null | undefined, country: SupportedCountry = "US"): string {
-  // CA usa el mismo criterio alfanumérico que GB (A1A 1A1 -> A1A1A1); solo US
-  // es puramente numérico.
-  return country === "US"
+  // CA usa el mismo criterio alfanumérico que GB (A1A 1A1 -> A1A1A1). US y ES
+  // son puramente numéricos de 5 dígitos (ES conserva el cero inicial: 08001).
+  return country === "US" || country === "ES"
     ? (raw ?? "").replace(/\D/g, "").slice(0, 5)
     : (raw ?? "").replace(/\s+/g, "").toUpperCase().slice(0, 8);
 }
