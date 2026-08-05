@@ -8,6 +8,7 @@ import { EmailBatchButton } from "./email-batch-button";
 import { LaneReadinessPanel } from "./lane-readiness";
 import { SmartleadExportButton } from "./smartlead-export-button";
 import { CampaignExportButton } from "./campaign-export-button";
+import { WorkspaceEnrichButton } from "./workspace-enrich-button";
 
 export const dynamic = "force-dynamic";
 
@@ -59,13 +60,22 @@ export default async function ExportsPage() {
 
       <LaneReadinessPanel readiness={readiness} />
 
+      <section className="card p-5 sm:p-6">
+        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Subcuenta activa</p>
+        <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Enriquecer {workspaceName ?? "esta subcuenta"}.</h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Corre el batch solo para la subcuenta actual. Útil cuando necesitas leads listos para una campaña concreta sin gastar presupuesto en el resto de la agencia.</p>
+        <div className="mt-5 flex flex-wrap items-start gap-5">
+          <WorkspaceEnrichButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
+        </div>
+      </section>
+
       <section className="card-ink p-6 sm:p-7">
         <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Email en lote</p>
         <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Primero encuentra; después verifica.</h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch recorre todas las subcuentas repartiendo el lote según la cuota de Hunter de cada una, toma los scores más altos sin email, prioriza decision-makers y deja MX-only separado de mailbox-verified. Si una subcuenta agota su cuota o recibe 429/timeout, libera su resto como pendiente reintentable sin frenar a las demás.</p>
         <div className="mt-5 flex flex-wrap items-start gap-5">
           <EmailBatchButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
-          <p className="flex items-center gap-2 text-xs text-ink-muted"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>
         </div>
       </section>
 
