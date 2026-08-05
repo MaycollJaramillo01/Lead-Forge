@@ -2,21 +2,21 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { inngest } from "@/lib/inngest/client";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { requireApprovedSession } from "@/lib/security/session";
+import { getWorkspaceId, requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  workspaceOnly: z.coerce.boolean().optional(),
 });
 
 export async function POST(request: Request) {
   const session = await requireApprovedSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // Decisión de producto: el lote es de agencia, no de subcuenta. El evento sale
-  // sin workspaceId a propósito para que runEmailEnrichmentBatch recorra todas
-  // y reparta el límite entre ellas — el presupuesto de Hunter es uno solo.
+  const workspaceId = await getWorkspaceId();
+
   const limited = await rateLimit(
     `email-enrichment-batch:${session.user?.id ?? "anon"}`,
     2,
@@ -38,10 +38,14 @@ export async function POST(request: Request) {
     );
   }
 
+  const { limit, workspaceOnly } = parsed.data;
+  const scopeWorkspaceId = workspaceOnly ? (workspaceId ?? undefined) : undefined;
+
   const result = await inngest.send({
     name: "email/enrichment.batch.requested",
     data: {
-      limit: parsed.data.limit,
+      limit,
+      workspaceId: scopeWorkspaceId,
       requestedBy: session.user?.id,
     },
   });
@@ -49,10 +53,12 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       accepted: true,
-      limit: parsed.data.limit,
-      scope: "all_workspaces",
+      limit,
+      scope: scopeWorkspaceId ? "single_workspace" : "all_workspaces",
       eventIds: result.ids,
-      notice: "Batch encolado para todas las subcuentas. Los leads no procesados por presupuesto quedan pendientes.",
+      notice: scopeWorkspaceId
+        ? "Batch encolado solo para esta subcuenta."
+        : "Batch encolado para todas las subcuentas. Los leads no procesados por presupuesto quedan pendientes.",
     },
     {
       status: 202,
