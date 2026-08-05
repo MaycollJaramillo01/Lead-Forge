@@ -56,6 +56,77 @@ function Kpi({
   );
 }
 
+/**
+ * Tarjeta de canal: además del total, muestra los dos bloqueadores más grandes
+ * y entra a /exports. Un "0 listos" sin explicación obliga a adivinar; el
+ * desglose viene de la misma getOutreachReadiness que alimenta esa página.
+ */
+// Tailwind purga lo que no puede ver como literal: `bg-${tone}-soft` no
+// sobrevive al build, así que las clases van completas acá.
+const LANE_TONES = {
+  success: { chip: "bg-success-soft text-success-foreground", bar: "bg-success" },
+  warning: { chip: "bg-warning-soft text-warning-foreground", bar: "bg-warning" },
+} as const;
+
+function LaneCard({
+  title,
+  unit,
+  value,
+  percent,
+  blockers,
+  icon: Icon,
+  tone,
+  cta,
+}: {
+  title: string;
+  unit: string;
+  value: number;
+  percent: number;
+  blockers: OutreachReadiness["call"]["blockers"];
+  icon: typeof Phone;
+  tone: keyof typeof LANE_TONES;
+  cta: string;
+}) {
+  const toneClass = LANE_TONES[tone];
+  const top = [...blockers].sort((a, b) => b.count - a.count).filter((b) => b.count > 0).slice(0, 2);
+  return (
+    <Link
+      href="/exports"
+      className="card group flex flex-col p-5 transition-colors duration-fast hover:border-primary/40 sm:p-6"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-muted-foreground">{title}</p>
+        <span className={`grid h-9 w-9 place-items-center rounded-lg ${toneClass.chip}`}>
+          <Icon className="h-4 w-4" strokeWidth={1.6} />
+        </span>
+      </div>
+      <div className="mt-4 flex items-baseline gap-2">
+        <p className="font-mono text-[2.25rem] font-semibold leading-none tabular-nums tracking-tight">{number.format(value)}</p>
+        <p className="text-sm text-muted-foreground">{unit}</p>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full ${toneClass.bar}`} style={{ width: `${Math.max(1.5, percent)}%` }} />
+      </div>
+      {top.length ? (
+        <dl className="mt-4 space-y-1.5 text-xs">
+          {top.map((blocker) => (
+            <div key={blocker.label} className="flex items-baseline justify-between gap-3">
+              <dt className="truncate text-muted-foreground">{blocker.label}</dt>
+              <dd className="font-mono font-semibold tabular-nums">{number.format(blocker.count)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-4 text-xs text-muted-foreground">Sin bloqueadores en la cola.</p>
+      )}
+      <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-xs font-semibold text-primary group-hover:underline">
+        {cta}
+        <ArrowRight className="h-3.5 w-3.5 transition-transform duration-medium ease-out-expo group-hover:translate-x-0.5" strokeWidth={1.8} />
+      </span>
+    </Link>
+  );
+}
+
 /* ------------------------------- Wave chart ------------------------------ */
 
 function smoothPath(points: Array<{ x: number; y: number }>) {
@@ -240,7 +311,12 @@ export function DashboardView({ totals, goal, yesterday, cities, niches, days, t
           label="Listos para email"
           value={number.format(emailReady)}
           accent="bg-warning"
-          hint={emailBlocked > 0 ? <>{number.format(emailBlocked)} registros sin email verificado</> : <>Sin bloqueadores en la cola</>}
+          hint={
+            <Link href="/exports" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+              {emailBlocked > 0 ? <>{number.format(emailBlocked)} sin email verificado · ver detalle</> : "Sin bloqueadores"}
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          }
         />
       </section>
 
@@ -263,10 +339,13 @@ export function DashboardView({ totals, goal, yesterday, cities, niches, days, t
       <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="card animate-reveal-up p-5 sm:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-4">
-            <div>
-              <h2 className="section-title">Últimos 7 días</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Ritmo de captura contra la meta diaria</p>
-            </div>
+            <Link href="/stats" className="group">
+              <h2 className="section-title inline-flex items-center gap-1.5">
+                Últimos 7 días
+                <ArrowRight className="h-3.5 w-3.5 text-primary transition-transform duration-medium ease-out-expo group-hover:translate-x-0.5" strokeWidth={1.8} />
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground group-hover:text-foreground">Ritmo de captura contra la meta diaria · ver 30 días y salud de tareas</p>
+            </Link>
             <div className="flex gap-6 text-right">
               <div>
                 <p className="font-mono text-sm font-semibold tabular-nums">{number.format(totalWeek)}</p>
@@ -283,45 +362,30 @@ export function DashboardView({ totals, goal, yesterday, cities, niches, days, t
           </div>
         </div>
 
+        {/* Las dos tarjetas entran a /exports, que desglosa estos mismos
+            números con LaneReadinessPanel: sale de getOutreachReadiness igual
+            que ellas, así que lo que se ve al entrar siempre cuadra. */}
         <div className="grid animate-reveal-up gap-4">
-          <div className="card flex flex-col p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-muted-foreground">Listos para llamada</p>
-              <span className="grid h-9 w-9 place-items-center rounded-lg bg-success-soft text-success-foreground">
-                <Phone className="h-4 w-4" strokeWidth={1.6} />
-              </span>
-            </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <p className="font-mono text-[2.25rem] font-semibold leading-none tabular-nums tracking-tight">{number.format(callReady)}</p>
-              <p className="text-sm text-muted-foreground">listos</p>
-            </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-success" style={{ width: `${Math.max(1.5, callPct)}%` }} />
-            </div>
-            <Link href="/exports" className="group mt-auto inline-flex items-center gap-1.5 pt-5 text-xs font-semibold text-primary hover:underline">
-              Preparar export de llamadas
-              <ArrowRight className="h-3.5 w-3.5 transition-transform duration-medium ease-out-expo group-hover:translate-x-0.5" strokeWidth={1.8} />
-            </Link>
-          </div>
-
-          <div className="card flex flex-col p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-muted-foreground">Cold email</p>
-              <span className="grid h-9 w-9 place-items-center rounded-lg bg-warning-soft text-warning-foreground">
-                <Mail className="h-4 w-4" strokeWidth={1.6} />
-              </span>
-            </div>
-            <div className="mt-4 flex items-baseline gap-2">
-              <p className="font-mono text-[2.25rem] font-semibold leading-none tabular-nums tracking-tight">{number.format(emailReady)}</p>
-              <p className="text-sm text-muted-foreground">con email</p>
-            </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-warning" style={{ width: `${Math.max(1.5, emailPct)}%` }} />
-            </div>
-            <p className="mt-auto pt-5 text-xs leading-5 text-muted-foreground">
-              {emailBlocked > 0 ? <>{number.format(emailBlocked)} registros esperan enriquecimiento de email.</> : "Sin bloqueadores en la cola."}
-            </p>
-          </div>
+          <LaneCard
+            title="Listos para llamada"
+            unit="listos"
+            value={callReady}
+            percent={callPct}
+            blockers={readiness.call.blockers}
+            icon={Phone}
+            tone="success"
+            cta="Ver por qué y preparar export"
+          />
+          <LaneCard
+            title="Cold email"
+            unit="con email"
+            value={emailReady}
+            percent={emailPct}
+            blockers={readiness.email.blockers}
+            icon={Mail}
+            tone="warning"
+            cta="Ver bloqueadores del email"
+          />
         </div>
       </section>
 
