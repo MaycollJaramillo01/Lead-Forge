@@ -39,6 +39,20 @@ export async function getWorkspaceName(workspaceId: string): Promise<string | nu
   return row ? String(row.name) : null;
 }
 
+/**
+ * Subcuenta donde aterriza lo que se captura sin sesión (crons y scripts).
+ * Todo lo que no venga con subcuenta explícita queda guardado aquí.
+ */
+export const DEFAULT_WORKSPACE_SLUG = "cluster";
+
+export async function getDefaultWorkspaceId(): Promise<string> {
+  const sql = getSql();
+  const rows = await sql`SELECT id::text AS id FROM workspaces WHERE slug = ${DEFAULT_WORKSPACE_SLUG} LIMIT 1`;
+  const row = (rows as Array<Record<string, unknown>>)[0];
+  if (!row) throw new Error(`No existe la subcuenta "${DEFAULT_WORKSPACE_SLUG}"`);
+  return String(row.id);
+}
+
 /** Todas las subcuentas, para los procesos de fondo que no tienen sesión. */
 export async function listWorkspaces(): Promise<WorkspaceRef[]> {
   const sql = getSql();

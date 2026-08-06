@@ -1,6 +1,7 @@
 import { getSql } from "@/lib/db";
 import { inngest } from "@/lib/inngest/client";
 import type { SupportedCountry } from "@/lib/providers/types";
+import { getDefaultWorkspaceId } from "@/lib/workspaces";
 
 export type ScrapeProvider = "overpass" | "latino_construction";
 
@@ -42,6 +43,9 @@ function assertBackgroundQueueConfigured(): void {
 export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<string> {
   assertBackgroundQueueConfigured();
   const sql = getSql();
+  // Los crons y scripts no traen sesión. Sin subcuenta el runner mata la tarea
+  // al persistir ("no tiene subcuenta asignada") y se pierde la captura del día.
+  const workspaceId = input.workspaceId ?? (await getDefaultWorkspaceId());
   const location = taskLocation(input);
   const keyword = input.dailyNicheKey
     ? `${input.industry} · nicho diario · ${input.country ?? "US"}`
@@ -53,8 +57,8 @@ export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<strin
       keyword, location, provider, status, sources, request_payload, workspace_id
     ) VALUES (
       ${keyword}, ${location}, ${input.provider}, 'queued',
-      ARRAY['openstreetmap', 'geoapify'], ${JSON.stringify(input)}::jsonb,
-      ${input.workspaceId ?? null}
+      ARRAY['openstreetmap', 'geoapify'], ${JSON.stringify({ ...input, workspaceId })}::jsonb,
+      ${workspaceId}
     )
     RETURNING id
   `;
