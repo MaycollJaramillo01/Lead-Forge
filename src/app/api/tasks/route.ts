@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getSql } from "@/lib/db";
 import { requireApprovedSession } from "@/lib/security/session";
 
@@ -13,6 +14,11 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("id");
 
   if (id) {
+    // Sin esto un id que no es UUID llega a Postgres y revienta con
+    // "invalid input syntax for type uuid": 500 en vez de 400.
+    if (!z.string().uuid().safeParse(id).success) {
+      return NextResponse.json({ error: "invalid task id" }, { status: 400 });
+    }
     const rows = await sql`
       SELECT id, keyword, location, provider, status, leads_count,
              attempt_count, review_reason, created_at, finished_at

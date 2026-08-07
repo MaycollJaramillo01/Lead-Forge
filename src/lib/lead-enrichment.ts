@@ -353,28 +353,53 @@ export async function enrichLeadById(
     // The discovery pipeline already audits a bounded number of websites. Reusing
     // that fresh result avoids paying PageSpeed twice while Hunter still runs.
     const enriched = await enrichLead(basicLeadFromRow(row), recentAuditFromRow(row), workspaceId);
+    // Todo lo que se sabe se conserva: un re-enriquecimiento que no encuentra
+    // nada (sin crédito de Hunter, PageSpeed caído, timeout) NO puede borrar el
+    // email del dueño que costó un crédito hace un mes. Antes escribía cada
+    // campo directo, así que cada corrida fallida vaciaba datos buenos — y el
+    // cron de reposición corre cada 10 minutos, o sea que se aplicaba solo.
+    // `pain_*` y `recommended_service` sí se sobrescriben siempre: son la
+    // evaluación vigente, no un dato acumulado.
     await sql`
       UPDATE leads SET
         website = COALESCE(${enriched.website ?? null}, website),
-        owner_email = ${enriched.owner_email ?? null},
-        owner_name = ${enriched.owner_name ?? null},
-        owner_position = ${enriched.owner_position ?? null},
-        email_confidence = ${enriched.email_confidence ?? null},
-        email_verification_status = ${enriched.email_verification_status ?? "unverified"},
-        email_verification_source = ${enriched.email_verification_status ? "hunter+dns_mx" : null},
-        email_verified_at = ${enriched.email_verification_status === "verified" ? new Date() : null},
+        owner_email = COALESCE(${enriched.owner_email ?? null}, owner_email),
+        owner_name = COALESCE(${enriched.owner_name ?? null}, owner_name),
+        owner_position = COALESCE(${enriched.owner_position ?? null}, owner_position),
+        email_confidence = COALESCE(${enriched.email_confidence ?? null}, email_confidence),
+        email_verification_status = COALESCE(
+          ${enriched.email_verification_status ?? null},
+          email_verification_status
+        ),
+        email_verification_source = COALESCE(
+          ${enriched.email_verification_status ? "hunter+dns_mx" : null},
+          email_verification_source
+        ),
+        email_verified_at = CASE
+          WHEN ${enriched.email_verification_status ?? null} = 'verified' THEN NOW()
+          ELSE email_verified_at
+        END,
         email_enrichment_status = CASE
           WHEN ${enriched.email_verification_status ?? null} = 'invalid' THEN 'invalid'
           WHEN ${Boolean(enriched.owner_email)} THEN 'completed'
           ELSE email_enrichment_status
         END,
         email_enrichment_error = NULL,
-        page_speed_score = ${enriched.page_speed_score ?? null},
-        page_speed_issues = ${JSON.stringify(enriched.page_speed_issues)}::jsonb,
-        has_ssl = ${enriched.has_ssl ?? null},
-        tech_stack = ${JSON.stringify(enriched.tech_stack)}::jsonb,
-        has_cms = ${enriched.has_cms ?? null},
-        social_profiles = ${JSON.stringify(enriched.social_profiles)}::jsonb,
+        page_speed_score = COALESCE(${enriched.page_speed_score ?? null}, page_speed_score),
+        page_speed_issues = COALESCE(
+          NULLIF(${JSON.stringify(enriched.page_speed_issues)}::jsonb, '[]'::jsonb),
+          page_speed_issues
+        ),
+        has_ssl = COALESCE(${enriched.has_ssl ?? null}, has_ssl),
+        tech_stack = COALESCE(
+          NULLIF(${JSON.stringify(enriched.tech_stack)}::jsonb, '[]'::jsonb),
+          tech_stack
+        ),
+        has_cms = COALESCE(${enriched.has_cms ?? null}, has_cms),
+        social_profiles = COALESCE(
+          NULLIF(${JSON.stringify(enriched.social_profiles)}::jsonb, '{}'::jsonb),
+          social_profiles
+        ),
         pain_score = ${enriched.pain_score},
         pain_signals = ${JSON.stringify(enriched.pain_signals)}::jsonb,
         recommended_service = ${enriched.recommended_service},

@@ -109,3 +109,59 @@ describe("processEmailCandidates", () => {
     expect(summary).toMatchObject({ retryable: 1, pending: 2 });
   });
 });
+
+// Un fallo de DNS nuestro no puede condenar el lead: 'invalid' es terminal
+// (claimEmailCandidates solo toma 'pending'/'retryable'), así que un hipo del
+// resolver sacaba leads buenos de toda campaña para siempre.
+describe("processEmailCandidates with an unresolvable DNS lookup", () => {
+  const unknown = {
+    email: "owner@example.com",
+    formatValid: true,
+    mxValid: false,
+    mxHosts: [],
+    status: "unknown" as const,
+    reason: "mx_lookup_failed:EAI_AGAIN",
+  };
+
+  function recorder() {
+    const marked: Array<{ id: string; update: EmailBatchUpdate }> = [];
+    return {
+      marked,
+      dependencies: (findEmail: EmailBatchDependencies["findEmail"]): EmailBatchDependencies => ({
+        findEmail,
+        verifyMinimum: vi.fn().mockResolvedValue(unknown),
+        mark: vi.fn(async (candidate: EmailBatchCandidate, update: EmailBatchUpdate) => {
+          marked.push({ id: candidate.id, update });
+        }),
+        release: vi.fn(),
+      }),
+    };
+  }
+
+  it("retries a stored email instead of marking it invalid", async () => {
+    const { marked, dependencies } = recorder();
+    const candidate = { ...candidates(1)[0], email: "stored@example.com" };
+
+    const summary = await processEmailCandidates([candidate], dependencies(vi.fn()));
+
+    expect(marked[0].update.state).toBe("retryable");
+    expect(marked[0].update.nextAttemptAt).toBeInstanceOf(Date);
+    expect(summary).toMatchObject({ retryable: 1, invalid: 0 });
+  });
+
+  it("keeps the email Hunter already charged for, unverified and queued for retry", async () => {
+    const { marked, dependencies } = recorder();
+
+    const summary = await processEmailCandidates(
+      candidates(1),
+      dependencies(vi.fn().mockResolvedValue(found())),
+    );
+
+    expect(marked[0].update).toMatchObject({
+      state: "retryable",
+      email: "owner@example.com",
+      verificationStatus: "unverified",
+    });
+    expect(summary).toMatchObject({ found: 1, retryable: 1, invalid: 0 });
+  });
+});

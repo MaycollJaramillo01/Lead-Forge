@@ -12,8 +12,29 @@ export interface MinimumEmailVerification {
   formatValid: boolean;
   mxValid: boolean;
   mxHosts: string[];
-  status: "mx_valid" | "invalid";
+  /**
+   * `unknown` = el resolver falló por algo pasajero y NO sabemos si el dominio
+   * recibe correo. Es distinto de `invalid`: `invalid` es terminal y saca al
+   * lead de toda campaña, `unknown` pide reintentar. Antes ambos casos caían en
+   * `invalid`, así que un hipo de DNS de 30 s quemaba el lote entero.
+   */
+  status: "mx_valid" | "invalid" | "unknown";
   reason: string | null;
+}
+
+/**
+ * Códigos de node:dns que significan "este dominio NO recibe correo".
+ * Cualquier otro (EAI_AGAIN, ETIMEOUT, ESERVFAIL, EREFUSED, ECONNREFUSED…) es
+ * un problema del resolver, no del dominio.
+ */
+const PERMANENT_DNS_CODES = new Set(["ENOTFOUND", "ENODATA"]);
+
+function dnsErrorCode(error: unknown): string | null {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string") return code.toUpperCase();
+  }
+  return null;
 }
 
 export type MxResolver = (domain: string) => Promise<Array<{ exchange: string; priority: number }>>;
@@ -77,14 +98,16 @@ export async function verifyEmailMinimum(
       status: "mx_valid",
       reason: null,
     };
-  } catch {
+  } catch (error) {
+    const code = dnsErrorCode(error);
+    const permanent = code != null && PERMANENT_DNS_CODES.has(code);
     return {
       email,
       formatValid: true,
       mxValid: false,
       mxHosts: [],
-      status: "invalid",
-      reason: "mx_lookup_failed",
+      status: permanent ? "invalid" : "unknown",
+      reason: permanent ? "no_mx" : `mx_lookup_failed:${code ?? "unknown"}`,
     };
   }
 }
@@ -93,6 +116,9 @@ export function mailboxVerificationStatus(
   providerStatus: string | null | undefined,
   minimum: MinimumEmailVerification,
 ): EmailVerificationStatus {
+  // No sabemos nada del dominio: dejar el lead como estaba, nunca marcarlo
+  // inválido por un fallo de infraestructura nuestra.
+  if (minimum.status === "unknown") return "unverified";
   if (!minimum.formatValid || !minimum.mxValid) return "invalid";
   const status = providerStatus?.trim().toLowerCase();
   if (status === "valid" || status === "verified" || status === "deliverable") return "verified";

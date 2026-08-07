@@ -83,6 +83,8 @@ describe("GET /api/leads/export", () => {
 
   it("reserves campaign leads only through POST", async () => {
     sql
+      // 1) libera reservas vencidas, 2) SELECT, 3) reserva, 4) export_history
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{
         id: "1",
         name: "Acme",
@@ -104,5 +106,25 @@ describe("GET /api/leads/export", () => {
     expect(response.headers.get("X-Outreach-Batch-Id")).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
+  });
+
+  // Reservar ocurre antes de entregar el CSV: si la descarga se corta, el lead
+  // quedaba 'reserved' para siempre y solo un admin con el batchId lo liberaba.
+  it("returns stale reservations to the pool before selecting", async () => {
+    sql
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await POST(new Request(
+      "http://localhost/api/leads/export?format=email",
+      { method: "POST" },
+    ));
+
+    const releaseQuery = String(
+      (sql.mock.calls[0]?.[0] as TemplateStringsArray | undefined)?.join("?") ?? "",
+    );
+    expect(releaseQuery).toContain("outreach_status = 'not_contacted'");
+    expect(releaseQuery).toContain("outreach_reserved_at <");
   });
 });

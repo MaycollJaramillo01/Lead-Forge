@@ -17,6 +17,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
+/** Cuánto dura una reserva sin usar antes de volver al pool exportable. */
+const RESERVATION_TTL_HOURS = 48;
+
 type ExportRow = Record<string, unknown>;
 type ExportFormat = "all" | "email" | "call" | "dnc";
 type PreparedExportRow = ExportRow &
@@ -279,6 +282,24 @@ async function exportLeads(req: Request, allowReservation: boolean) {
   const format = query.format;
   const shouldReserve =
     allowReservation && (query.reserve ?? (format === "email" || format === "call"));
+
+  // Reservar ocurre ANTES de entregar el CSV: si la descarga se corta, los
+  // leads quedaban 'reserved' sin caducidad y solo un admin podía liberarlos, y
+  // únicamente si conservaba el batchId (que solo viajó en un header). Se
+  // devuelven al pool antes de seleccionar, así entran en este mismo export.
+  if (shouldReserve) {
+    await getSql()`
+      UPDATE leads
+      SET outreach_status = 'not_contacted',
+          outreach_channel = NULL,
+          outreach_batch_id = NULL,
+          outreach_reserved_at = NULL,
+          updated_at = NOW()
+      WHERE workspace_id = ${workspaceId}
+        AND outreach_status = 'reserved'
+        AND outreach_reserved_at < NOW() - make_interval(hours => ${RESERVATION_TTL_HOURS})
+    `;
+  }
 
 const qc = buildLeadsQueryConditions({ ...query, workspaceId });
   const { conditions, values: baseValues, index, taskJoin, nameSelect, phoneSelect } = qc;

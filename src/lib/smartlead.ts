@@ -55,39 +55,100 @@ export interface ListCampaignsFailure {
 
 export type ListCampaignsResult = ListCampaignsSuccess | ListCampaignsFailure;
 
+/**
+ * Un solo host para toda la API. Antes el listado de campañas pegaba a
+ * `server.smartlead.ai` y el push de leads a `api.smartlead.ai`: dos hosts para
+ * la misma API v1, y uno de los dos estaba mal. Es override por env porque es
+ * el parámetro que hay que poder mover sin re-desplegar si Smartlead cambia el
+ * endpoint.
+ */
+const API_BASE = (process.env.SMARTLEAD_API_BASE?.trim() || "https://server.smartlead.ai/api/v1")
+  .replace(/\/+$/, "");
+
+/** Timeout de toda llamada saliente. Era la única integración sin uno: una
+ *  conexión colgada bloqueaba el step de Inngest hasta el tope de plataforma y
+ *  dejaba el run en 'sending' durante horas. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * Smartlead autentica la API v1 con `api_key` como query param. El header
+ * Authorization se manda igual porque es inocuo y cubre el caso de que un
+ * despliegue esté apuntado a un gateway que sí lo espere.
+ */
+function apiUrl(path: string, apiKey: string, params: Record<string, string> = {}): string {
+  const url = new URL(`${API_BASE}${path}`);
+  url.searchParams.set("api_key", apiKey);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+function apiHeaders(apiKey: string): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+}
+
+function campaignLeadsPath(campaignId: string): string {
+  return `/campaigns/${encodeURIComponent(campaignId)}/leads`;
+}
+
+function parseBody(rawBody: string): unknown {
+  if (!rawBody) return null;
+  try {
+    return JSON.parse(rawBody);
+  } catch {
+    return rawBody;
+  }
+}
+
+/** Un fetch abortado lanza; sin esto el error escapaba sin clasificar. */
+async function smartleadFetch(
+  url: string,
+  init: RequestInit,
+): Promise<{ status: number; body: unknown } | { status: 0; body: null; error: string }> {
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    return { status: response.status, body: parseBody(await response.text()) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    return {
+      status: 0,
+      body: null,
+      error: timedOut
+        ? `Smartlead no respondió en ${REQUEST_TIMEOUT_MS / 1_000} s`
+        : `No se pudo contactar a Smartlead: ${message}`,
+    };
+  }
+}
+
 export async function listSmartleadCampaigns(): Promise<ListCampaignsResult> {
   const apiKey = process.env.SMARTLEAD_API_KEY?.trim();
   if (!apiKey) {
     return { ok: false, status: 500, error: "SMARTLEAD_API_KEY is not configured" };
   }
 
-  const response = await fetch(
-    "https://server.smartlead.ai/api/v1/campaigns",
-    {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-    },
-  );
-
-  const rawBody = await response.text();
-  if (response.status !== 200) {
+  const result = await smartleadFetch(apiUrl("/campaigns", apiKey), {
+    method: "GET",
+    headers: apiHeaders(apiKey),
+  });
+  if ("error" in result) {
+    return { ok: false, status: 502, error: result.error };
+  }
+  if (result.status !== 200) {
     return {
       ok: false,
-      status: response.status,
-      error: `Smartlead request failed with HTTP ${response.status}`,
+      status: result.status,
+      error: `Smartlead request failed with HTTP ${result.status}`,
     };
   }
 
-  let parsed: unknown;
-  try {
-    parsed = rawBody ? JSON.parse(rawBody) : [];
-  } catch {
-    return { ok: false, status: 502, error: "Smartlead returned an unparseable response" };
-  }
-
+  const parsed = result.body ?? [];
   if (!Array.isArray(parsed)) {
     return { ok: false, status: 502, error: "Smartlead returned an unexpected response shape" };
   }
@@ -119,19 +180,6 @@ function formatLocation(lead: SmartleadLeadInput): string {
   return [lead.city, lead.region, lead.postalCode].filter(Boolean).join(", ") || lead.country || "";
 }
 
-function campaignEndpoint(campaignId: string): string {
-  const safeCampaignId = encodeURIComponent(campaignId);
-  return `https://api.smartlead.ai/api/v1/campaigns/${safeCampaignId}/leads`;
-}
-
-function apiHeaders(apiKey: string): Record<string, string> {
-  return {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-    Authorization: `Bearer ${apiKey}`,
-  };
-}
-
 function leadPayload(lead: SmartleadLeadInput) {
   const { firstName, lastName } = splitName(lead.ownerName);
   return {
@@ -148,6 +196,43 @@ function leadPayload(lead: SmartleadLeadInput) {
       "Recommended service": lead.recommendedService ?? "",
     },
   };
+}
+
+/**
+ * Emails que Smartlead dice NO haber aceptado dentro de una respuesta 200.
+ * Las listas de rechazo vienen a veces como strings y a veces como objetos,
+ * así que se aceptan ambas formas y se ignora lo que no traiga email.
+ *
+ * `already_added_to_campaign` NO cuenta como rechazo: ese lead sí está en la
+ * campaña, que es exactamente lo que queríamos.
+ */
+const REJECTION_KEYS = [
+  "invalid_emails",
+  "unsubscribed_leads",
+  "blocked_leads",
+  "bounced_leads",
+] as const;
+
+export function rejectedEmailsFrom(body: unknown): Set<string> {
+  const rejected = new Set<string>();
+  if (!body || typeof body !== "object") return rejected;
+  const record = body as Record<string, unknown>;
+
+  for (const key of REJECTION_KEYS) {
+    const value = record[key];
+    if (!Array.isArray(value)) continue;
+    for (const entry of value) {
+      const email = typeof entry === "string"
+        ? entry
+        : entry && typeof entry === "object"
+          ? (entry as Record<string, unknown>).email
+          : null;
+      if (typeof email === "string" && email.trim()) {
+        rejected.add(email.trim().toLowerCase());
+      }
+    }
+  }
+  return rejected;
 }
 
 export async function pushLeadsToSmartlead(args: PushLeadsArgs): Promise<SmartleadSyncResult> {
@@ -179,192 +264,77 @@ export async function pushLeadsToSmartlead(args: PushLeadsArgs): Promise<Smartle
     };
   }
 
-  const payload = {
-    lead_list: args.leads.map(leadPayload),
-  };
-
-  const response = await fetch(campaignEndpoint(args.campaignId), {
+  const payload = { lead_list: args.leads.map(leadPayload) };
+  const result = await smartleadFetch(apiUrl(campaignLeadsPath(args.campaignId), apiKey), {
     method: "POST",
     headers: apiHeaders(apiKey),
     body: JSON.stringify(payload),
   });
 
-  let parsedBody: unknown = null;
-  const rawBody = await response.text();
-  if (rawBody) {
-    try {
-      parsedBody = JSON.parse(rawBody);
-    } catch {
-      parsedBody = rawBody;
-    }
+  if ("error" in result) {
+    return { ok: false, status: 502, processedIds: [], error: result.error };
   }
 
-  if (response.status !== 200 && response.status !== 201) {
+  if (result.status !== 200 && result.status !== 201) {
     return {
       ok: false,
-      status: response.status,
+      status: result.status,
       processedIds: [],
-      error: `Smartlead request failed with HTTP ${response.status}`,
-      response: parsedBody,
+      error: `Smartlead request failed with HTTP ${result.status}`,
+      response: result.body,
     };
   }
 
-  return {
-    ok: true,
-    status: response.status,
-    processedIds: args.leads.map((lead) => lead.id),
-    response: parsedBody,
-  };
-}
+  // Un 200 NO significa que Smartlead aceptó todo el lote: el detalle por lead
+  // viaja en el cuerpo. Antes se marcaba el lote entero como sincronizado y,
+  // como la cola pendiente filtra por synced_to_smartlead = false, los leads
+  // rechazados no se reintentaban nunca. Pérdida silenciosa de envío.
+  const body = result.body && typeof result.body === "object"
+    ? result.body as Record<string, unknown>
+    : {};
 
-interface ExistingLeadLookupSuccess {
-  ok: true;
-  leadIdsByEmail: Map<string, string>;
-}
-
-interface ExistingLeadLookupFailure {
-  ok: false;
-  status: number;
-  error: string;
-  response?: unknown;
-}
-
-async function findExistingLeadIds(
-  campaignId: string,
-  apiKey: string,
-  emails: string[],
-): Promise<ExistingLeadLookupSuccess | ExistingLeadLookupFailure> {
-  const remaining = new Set(emails.map((email) => email.trim().toLowerCase()));
-  const leadIdsByEmail = new Map<string, string>();
-  let offset = 0;
-
-  while (remaining.size) {
-    const response = await fetch(
-      `${campaignEndpoint(campaignId)}?offset=${offset}&limit=100`,
-      { method: "GET", headers: apiHeaders(apiKey) },
-    );
-    const rawBody = await response.text();
-    let parsed: unknown = null;
-    try {
-      parsed = rawBody ? JSON.parse(rawBody) : null;
-    } catch {
-      parsed = rawBody;
-    }
-    if (response.status !== 200) {
-      return {
-        ok: false,
-        status: response.status,
-        error: `Smartlead lead lookup failed with HTTP ${response.status}`,
-        response: parsed,
-      };
-    }
-
-    const body = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
-    const rows = Array.isArray(body.data)
-      ? body.data
-      : Array.isArray(body.leads)
-        ? body.leads
-        : [];
-    for (const value of rows) {
-      if (!value || typeof value !== "object") continue;
-      const row = value as Record<string, unknown>;
-      const nested = row.lead && typeof row.lead === "object"
-        ? row.lead as Record<string, unknown>
-        : row;
-      const email = String(nested.email ?? "").trim().toLowerCase();
-      if (!remaining.has(email) || nested.id == null) continue;
-      leadIdsByEmail.set(email, String(nested.id));
-      remaining.delete(email);
-    }
-
-    const total = Number(body.total_leads ?? body.total ?? Number.NaN);
-    const nextOffset = offset + rows.length;
-    if (!rows.length || rows.length < 100 || (Number.isFinite(total) && nextOffset >= total)) break;
-    offset = nextOffset;
-  }
-
-  return { ok: true, leadIdsByEmail };
-}
-
-export async function updateExistingLeadsInSmartlead(
-  args: PushLeadsArgs,
-): Promise<SmartleadSyncResult> {
-  const apiKey = process.env.SMARTLEAD_API_KEY?.trim();
-  if (!apiKey) {
+  const reportedError = typeof body.error === "string" && body.error.trim() ? body.error : null;
+  if (reportedError || body.ok === false) {
     return {
       ok: false,
-      status: 500,
+      status: result.status,
       processedIds: [],
-      error: "SMARTLEAD_API_KEY is not configured",
-    };
-  }
-  if (!args.campaignId.trim()) {
-    return {
-      ok: false,
-      status: 400,
-      processedIds: [],
-      error: "campaignId is required",
-    };
-  }
-  if (!args.leads.length) {
-    return {
-      ok: true,
-      status: 200,
-      processedIds: [],
-      response: { updated: 0 },
+      error: reportedError ?? "Smartlead rechazó el lote",
+      response: result.body,
     };
   }
 
-  const lookup = await findExistingLeadIds(
-    args.campaignId,
-    apiKey,
-    args.leads.map((lead) => lead.email),
-  );
-  if (!lookup.ok) {
-    return { ...lookup, processedIds: [] };
-  }
+  const rejected = rejectedEmailsFrom(body);
+  const accepted = args.leads.filter((lead) => !rejected.has(lead.email.trim().toLowerCase()));
+  const processedIds = accepted.map((lead) => lead.id);
 
-  const processedIds: string[] = [];
-  const failures: Array<{ id: string; status: number; error: string }> = [];
-  for (const lead of args.leads) {
-    const smartleadId = lookup.leadIdsByEmail.get(lead.email.trim().toLowerCase());
-    if (!smartleadId) {
-      failures.push({ id: lead.id, status: 404, error: "Lead not found in campaign" });
-      continue;
-    }
-    const safeId = encodeURIComponent(smartleadId);
-    const response = await fetch(
-      `https://api.smartlead.ai/api/v1/campaigns/${encodeURIComponent(args.campaignId)}/leads/${safeId}`,
-      {
-        method: "POST",
-        headers: apiHeaders(apiKey),
-        body: JSON.stringify(leadPayload(lead)),
-      },
-    );
-    if (response.status === 200) {
-      processedIds.push(lead.id);
-    } else {
-      failures.push({
-        id: lead.id,
-        status: response.status,
-        error: `Smartlead lead update failed with HTTP ${response.status}`,
-      });
-    }
-  }
-
-  if (failures.length) {
+  // El tope de leads del plan corta la importación a mitad de lote y Smartlead
+  // no dice cuáles quedaron fuera. No se puede confirmar nada, así que el lote
+  // se reporta como fallido y los leads siguen pendientes para el próximo run.
+  if (body.is_lead_limit_exhausted === true) {
     return {
       ok: false,
-      status: failures[0]!.status,
+      status: result.status,
+      processedIds: [],
+      error: "Smartlead alcanzó el límite de leads del plan; el lote no se pudo confirmar",
+      response: result.body,
+    };
+  }
+
+  if (rejected.size) {
+    return {
+      ok: false,
+      status: result.status,
       processedIds,
-      error: `Smartlead could not update ${failures.length} lead(s)`,
-      response: { updated: processedIds.length, failures },
+      error: `Smartlead rechazó ${rejected.size} lead(s) del lote`,
+      response: result.body,
     };
   }
+
   return {
     ok: true,
-    status: 200,
+    status: result.status,
     processedIds,
-    response: { updated: processedIds.length },
+    response: result.body,
   };
 }

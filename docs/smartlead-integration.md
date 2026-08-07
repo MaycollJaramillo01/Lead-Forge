@@ -43,18 +43,26 @@ Orden actual de procesamiento:
 
 ### Etapa B: confirmacion y marcado
 - El envio a Smartlead se hace desde src/lib/smartlead.ts.
-- Solo se considera exitoso si Smartlead responde HTTP 200 o HTTP 201.
-- Unicamente si hay exito se actualizan los IDs procesados:
+- Un HTTP 200/201 es condicion necesaria pero NO suficiente: Smartlead reporta
+  el resultado POR LEAD dentro del cuerpo de una respuesta 200.
+- Se marcan como sincronizados unicamente los leads que el cuerpo confirma:
   - synced_to_smartlead = true
   - smartlead_synced_at = NOW()
 
-Si la respuesta no es 200/201:
-- No se marca nada como sincronizado.
-- Se devuelve error tipado con status y body de respuesta.
+Casos que NO se marcan (y por lo tanto vuelven a la cola de pendientes):
+- Status distinto de 200/201.
+- Cuerpo con `error` o `ok: false`.
+- Emails listados en `invalid_emails`, `unsubscribed_leads`, `blocked_leads` o
+  `bounced_leads`.
+- `is_lead_limit_exhausted: true`: el tope del plan corta la importacion sin
+  decir que leads quedaron fuera, asi que no se confirma ninguno.
+
+`already_added_to_campaign` SI cuenta como exito: ese lead esta en la campana.
 
 Resultado:
 - Se evita la doble exportacion del mismo lead.
-- No hay falsos positivos de sincronizacion en fallos HTTP.
+- Un lead rechazado dentro de un 200 se reintenta en la corrida siguiente, en
+  vez de salir de la cola para siempre sin haber llegado nunca a la campana.
 
 ## 3) Procesamiento asincrono por lotes con Inngest
 Para evitar timeouts en Vercel, la arquitectura se separa en dos capas:
@@ -81,12 +89,20 @@ Esto reduce riesgo de:
 - Sobrepresion por solicitudes concurrentes
 - Inconsistencias de estado por ejecuciones paralelas
 
-## 4) Variable de entorno obligatoria en Vercel
+## 4) Variables de entorno en Vercel
 Variable obligatoria:
 - SMARTLEAD_API_KEY
 
+Variable opcional:
+- SMARTLEAD_API_BASE (default: https://server.smartlead.ai/api/v1)
+
 Uso:
 - Se lee en src/lib/smartlead.ts para construir el endpoint autenticado hacia Smartlead.
+- La API v1 autentica con `api_key` como QUERY PARAM. El header
+  `Authorization: Bearer` se manda ademas, por ser inocuo. Si la integracion
+  devuelve 401 con una clave que funciona en el panel de Smartlead, lo primero
+  a revisar es el host: `SMARTLEAD_API_BASE` permite moverlo sin re-desplegar.
+- Toda llamada saliente tiene timeout de 30 s.
 
 Comportamiento si falta:
 - La exportacion devuelve resultado de error controlado indicando que SMARTLEAD_API_KEY no esta configurada.

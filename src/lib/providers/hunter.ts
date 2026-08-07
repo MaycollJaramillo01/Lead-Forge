@@ -36,6 +36,30 @@ export class HunterRetryableError extends Error {
   }
 }
 
+/**
+ * Un corte de red o un timeout es reintentable; un 400 de Hunter no lo es.
+ * `AbortSignal`/`AbortController` produce un DOMException `AbortError` y
+ * `AbortSignal.timeout` uno `TimeoutError` — ninguno es TypeError, que es lo
+ * que rompía la clasificación anterior. Los fallos de red de undici sí llegan
+ * como `TypeError: fetch failed`, con la causa real en `cause`.
+ */
+export function isTransientNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === "AbortError" || error.name === "TimeoutError") return true;
+
+  const cause = (error as { cause?: unknown }).cause;
+  const causeCode = cause && typeof cause === "object" && "code" in cause
+    ? String((cause as { code?: unknown }).code ?? "").toUpperCase()
+    : "";
+  if (
+    ["ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET"].includes(causeCode)
+  ) return true;
+
+  const message = error.message.toLowerCase();
+  return ["fetch failed", "network error", "timeout", "timed out", "aborted", "socket hang up"]
+    .some((needle) => message.includes(needle));
+}
+
 const DECISION_MAKER = /\b(owner|founder|co-founder|ceo|chief executive|president|managing director|general manager|manager|principal)\b/i;
 const GENERIC_LOCAL_PART = /^(info|hello|contact|sales|support|office|admin|team|enquiries|inquiries)@/i;
 
@@ -158,18 +182,15 @@ export async function findEmail(
 
     if (err instanceof HunterRetryableError) throw err;
 
-    let status = 0;
-    const retryable = (function () {
-      if (err instanceof TypeError) {
-        return ["fetch failed", "network error", "timeout", "aborted"].some((s) => err.message.toLowerCase().includes(s));
-      }
-      return false;
-    })();
+    // Abortar un fetch lanza un DOMException llamado AbortError, NO un
+    // TypeError: la condición anterior (`err instanceof TypeError`) nunca se
+    // cumplía para el timeout de 20 s, así que un corte de red se cobraba 1
+    // crédito y dejaba el lead marcado "sin email" en vez de reintentable.
+    const retryable = isTransientNetworkError(err);
 
-    if (err instanceof Response) {
-      status = err.status;
-    } else if (err && typeof err === "object" && "status" in err) {
-      status = (err as { status: number }).status;
+    let status = 0;
+    if (err && typeof err === "object" && "status" in err) {
+      status = Number((err as { status: unknown }).status) || 0;
     }
 
     if (reservation.reservationId) {

@@ -29,9 +29,17 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
       if (token.id) {
         try {
           const sql = getSql();
-          const rows = (await sql`
-            SELECT role, approved FROM users WHERE id = ${token.id as string} LIMIT 1
-          `) as Array<Record<string, unknown>>;
+          // Este callback corre en CADA request. Las dos consultas van en
+          // paralelo en vez de encadenadas: no se puede fusionarlas sin duplicar
+          // en auth.ts la lógica de listAccessibleWorkspaces, que es la única
+          // fuente de verdad de a qué subcuentas puede entrar un usuario.
+          // La lista se descarta si el usuario resulta no estar aprobado.
+          const [rows, wsRows] = await Promise.all([
+            sql`
+              SELECT role, approved FROM users WHERE id = ${token.id as string} LIMIT 1
+            ` as Promise<Array<Record<string, unknown>>>,
+            listAccessibleWorkspaces(token.id as string),
+          ]);
           const current = rows[0];
           token.approved = current?.approved === true;
           token.role = token.approved ? (current?.role as string) || "user" : "user";
@@ -41,7 +49,6 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
           // convierte el cambio de subcuenta en algo seguro y lo que revoca el
           // acceso en cuanto se quita una membresía, sin esperar al JWT.
           if (token.approved) {
-            const wsRows = await listAccessibleWorkspaces(token.id as string);
             const persisted = token.workspaceId
               ? wsRows.find((r) => r.id === token.workspaceId)
               : undefined;

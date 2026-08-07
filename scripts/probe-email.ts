@@ -14,6 +14,11 @@ console.log("Con email:", email[0].c);
 console.log("\nVerificación:");
 console.table(verified);
 
+// Se consultaba y nunca se mostraba. Es justo el contador que dice cuántos
+// leads quedaron atascados en 'retryable' o 'invalid'.
+console.log("\nEstado de enriquecimiento:");
+console.table(enrichment);
+
 const [confidenceRanges] = await Promise.all([
   db`SELECT CASE 
     WHEN email_confidence >= 80 THEN '80-100'

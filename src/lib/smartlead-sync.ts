@@ -1,7 +1,6 @@
 import { getSql } from "@/lib/db";
 import {
   pushLeadsToSmartlead,
-  updateExistingLeadsInSmartlead,
   type SmartleadLeadInput,
   type SmartleadSyncResult,
 } from "@/lib/smartlead";
@@ -20,7 +19,6 @@ export interface PendingSmartleadLead {
   linkedin: string | null;
   painScore: number;
   recommendedService: string | null;
-  alreadySynced: boolean;
 }
 
 export interface SmartleadBatchSummary {
@@ -43,6 +41,21 @@ export interface SmartleadEnrichmentResult {
   failures: SmartleadEnrichmentFailure[];
 }
 
+/**
+ * "Listo para Smartlead" NO es lo mismo que "listo para el CSV de email".
+ * Smartlead acepta cualquier buzón que no esté marcado `invalid`; el export CSV
+ * (src/app/api/leads/export/route.ts) exige `email_verification_status =
+ * 'verified'` y además base legal por país (CASL/PECR). Es deliberado —
+ * Smartlead hace su propia validación al importar— pero significa que un lead
+ * puede salir por un canal y no por el otro. Si cambiás uno, decidí a
+ * conciencia si el otro también cambia.
+ *
+ * DEUDA CONOCIDA: este predicado está copiado en 5 queries (acá,
+ * countSmartleadPending, readQueueState, getSmartleadDashboard y
+ * countSmartleadReadyLeads). Deberían salir de una vista
+ * `smartlead_lead_readiness`; se dejó pendiente porque reescribir las 5 sin
+ * poder correr la suite de tests es más riesgo que beneficio.
+ */
 export async function findSmartleadPendingLeads(
   limit: number,
   workspaceId: string,
@@ -66,8 +79,7 @@ export async function findSmartleadPendingLeads(
            l.country,
            l.social_profiles->>'linkedin' AS linkedin,
            l.pain_score,
-           l.recommended_service,
-           COALESCE(l.synced_to_smartlead, false) AS already_synced
+           l.recommended_service
     FROM leads l
     WHERE l.workspace_id = ${workspaceId}
       AND COALESCE(l.synced_to_smartlead, false) = false
@@ -100,7 +112,6 @@ export async function findSmartleadPendingLeads(
     recommendedService: row.recommended_service
       ? String(row.recommended_service)
       : null,
-    alreadySynced: Boolean(row.already_synced),
   }));
 }
 
@@ -124,6 +135,12 @@ export async function countSmartleadPending(workspaceId: string): Promise<number
   return Number((rows as Array<Record<string, unknown>>)[0]?.c ?? 0);
 }
 
+/**
+ * Marca como enviados SOLO los ids que Smartlead confirmó. No toca ningún otro
+ * campo: antes reescribía pain_score y recommended_service acá, lógica de
+ * negocio inalcanzable (la query de pendientes ya exige ambos) escondida dentro
+ * de una escritura crítica.
+ */
 export async function markSmartleadSynced(ids: string[], workspaceId: string): Promise<number> {
   if (!ids.length) return 0;
   const sql = getSql();
@@ -131,15 +148,6 @@ export async function markSmartleadSynced(ids: string[], workspaceId: string): P
     UPDATE leads
     SET synced_to_smartlead = true,
         smartlead_synced_at = NOW(),
-        pain_score = CASE
-          WHEN COALESCE(pain_score, 0) > 0 THEN pain_score
-          ELSE COALESCE(opportunity_score, 0)
-        END,
-        recommended_service = COALESCE(
-          NULLIF(TRIM(recommended_service), ''),
-          NULLIF(TRIM(score_breakdown->>'recommended_service'), ''),
-          'Auditoría digital gratuita'
-        ),
         updated_at = NOW()
     WHERE id = ANY(${ids}::bigint[])
       AND workspace_id = ${workspaceId}
@@ -220,38 +228,14 @@ export async function syncEnrichedSmartleadLeads(input: {
     };
   }
 
-  const newLeads = input.leads.filter((lead) => !lead.alreadySynced).map(mapSmartleadLead);
-  const repairLeads = input.leads.filter((lead) => lead.alreadySynced).map(mapSmartleadLead);
-  const results: SmartleadSyncResult[] = [];
-  if (newLeads.length) {
-    results.push(await pushLeadsToSmartlead({ campaignId: input.campaignId, leads: newLeads }));
-  }
-  if (repairLeads.length) {
-    results.push(await updateExistingLeadsInSmartlead({
-      campaignId: input.campaignId,
-      leads: repairLeads,
-    }));
-  }
+  const syncResult = await pushLeadsToSmartlead({
+    campaignId: input.campaignId,
+    leads: input.leads.map(mapSmartleadLead),
+  });
 
-  const failed = results.find((result) => !result.ok);
-  const processedIds = [...new Set(results.flatMap((result) => result.processedIds))];
-  const syncResult: SmartleadSyncResult = results.length === 1
-    ? results[0]!
-    : failed
-      ? {
-          ok: false,
-          status: failed.status,
-          processedIds,
-          error: failed.error,
-          response: results.map((result) => result.response),
-        }
-      : {
-          ok: true,
-          status: results[0]?.status ?? 200,
-          processedIds,
-          response: results.map((result) => result.response),
-        };
-
+  // processedIds puede venir parcial: un 200 con rechazos por lead confirma
+  // unos sí y otros no. Solo se marcan los confirmados; el resto vuelve a caer
+  // en la cola de pendientes del próximo run.
   const processed = syncResult.processedIds.length
     ? await markSmartleadSynced(syncResult.processedIds, input.workspaceId)
     : 0;

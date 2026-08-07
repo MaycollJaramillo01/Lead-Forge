@@ -58,11 +58,16 @@ export async function requeueOrphanedTask(
     WHERE lock_key = ${`scrape:${task.id}`} AND expires_at <= NOW()
   `;
   await send(task.id);
+  // attempt_count sube ACÁ y no solo en executeScrapeTask: si el evento se
+  // entrega pero la función nunca corre (app sin sincronizar con Inngest, por
+  // ejemplo), el contador no avanzaba y la tarea se reencolaba cada 15 minutos
+  // para siempre, sin alcanzar nunca MAX_ATTEMPTS ni terminar en revisión.
   await sql`
     UPDATE scrape_tasks
     SET status = 'queued',
         review_reason = 'reconciliation: event requeued',
         finished_at = NULL,
+        attempt_count = attempt_count + 1,
         last_enqueued_at = NOW()
     WHERE id = ${task.id} AND status IN ('running', 'queued')
   `;

@@ -15,7 +15,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  eslint: { ignoreDuringBuilds: true },
+  // El lint dejó de ignorarse: `npm run lint` pasa en limpio, así que un error
+  // nuevo rompe el build en vez de colarse a producción.
+  eslint: { ignoreDuringBuilds: false },
   // A parent package-lock.json exists at C:\Users\Mayco; pin tracing to this app
   // so Next doesn't infer the wrong workspace root.
   outputFileTracingRoot: __dirname,

@@ -67,7 +67,7 @@ async function updateChunk(updates: Array<{ phone: string; status: string; sourc
     `;
   }
 
-  for (const { phone, status } of updates.filter(u => u.status === "flagged")) {
+  for (const { phone } of updates.filter(u => u.status === "flagged")) {
     await db`
       INSERT INTO contact_suppressions (contact_type, contact_value, reason)
       VALUES ('phone', ${phone}, 'DNC registry')

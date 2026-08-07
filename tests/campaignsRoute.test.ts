@@ -4,7 +4,6 @@ const { enqueueScrapeTask } = vi.hoisted(() => ({
   enqueueScrapeTask: vi.fn().mockResolvedValue("9c608cf6-b580-4cbe-9e7e-4db0b30586fd"),
 }));
 
-const WS = "11111111-1111-4111-8111-111111111111";
 vi.mock("@/lib/security/session", () => ({
   requireApprovedSession: vi.fn().mockResolvedValue({
     user: {

@@ -16,6 +16,10 @@ export async function POST(
   if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 403 });
 
   const { id } = await params;
+  // leads.id es bigint: un id no numérico llegaba a Postgres y devolvía 500.
+  if (!/^\d+$/.test(id)) {
+    return NextResponse.json({ error: "invalid lead id" }, { status: 400 });
+  }
   const sql = getSql();
   const rows = await sql`
     SELECT id, name, website
@@ -34,23 +38,29 @@ export async function POST(
 
   const result = await discoverPublicEmail(String(lead.website));
   let persisted = false;
-  let verificationStatus: "mx_valid" | "invalid" | null = null;
+  let verificationStatus: "mx_valid" | "invalid" | "unknown" | null = null;
   if (result.email) {
     const verification = await verifyEmailMinimum(result.email);
     verificationStatus = verification.status;
+    // `unknown` = el resolver DNS falló por algo pasajero. El email encontrado
+    // en el sitio se guarda igual, pero sin verificar y en cola de reintento:
+    // marcarlo 'invalid' por un problema nuestro lo sacaba de toda campaña.
+    const unresolved = verification.status === "unknown";
     try {
       await sql`
         UPDATE leads
         SET email = ${verification.email},
             email_source_url = ${result.sourceUrl},
-            email_verification_status = ${verification.status},
-            email_verification_source = 'public_website+dns_mx',
-            email_enrichment_status = ${verification.status === "invalid" ? "invalid" : "completed"},
+            email_verification_status = ${unresolved ? "unverified" : verification.status},
+            email_verification_source = ${unresolved ? null : "public_website+dns_mx"},
+            email_enrichment_status = ${
+              unresolved ? "retryable" : verification.status === "invalid" ? "invalid" : "completed"
+            },
             email_enrichment_error = ${verification.reason},
             updated_at = NOW()
         WHERE id = ${id} AND workspace_id = ${workspaceId}
       `;
-      persisted = verification.status !== "invalid";
+      persisted = verification.status === "mx_valid";
     } catch (error) {
       console.error("[email-enrichment] could not persist public email", error);
     }

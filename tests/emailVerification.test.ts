@@ -29,6 +29,39 @@ describe("minimum email verification", () => {
     expect((await verifyEmailMinimum("info@example.com", resolver)).reason).toBe("no_mx");
   });
 
+  // Un ENOTFOUND/ENODATA sí prueba que el dominio no recibe correo. Un
+  // EAI_AGAIN o un timeout NO prueba nada: antes ambos caían en "invalid" y un
+  // hipo de DNS sacaba al lead de toda campaña, sin camino de reintento.
+  it("separates a domain with no mail from a resolver that just failed", async () => {
+    const permanent = await verifyEmailMinimum(
+      "owner@example.com",
+      async () => { throw Object.assign(new Error("no such host"), { code: "ENOTFOUND" }); },
+    );
+    expect(permanent).toMatchObject({ status: "invalid", reason: "no_mx" });
+
+    const transient = await verifyEmailMinimum(
+      "owner@example.com",
+      async () => { throw Object.assign(new Error("try again"), { code: "EAI_AGAIN" }); },
+    );
+    expect(transient).toMatchObject({ status: "unknown", reason: "mx_lookup_failed:EAI_AGAIN" });
+
+    const unlabelled = await verifyEmailMinimum(
+      "owner@example.com",
+      async () => { throw new Error("socket hang up"); },
+    );
+    expect(unlabelled.status).toBe("unknown");
+  });
+
+  it("never marks a lead invalid because our own resolver failed", async () => {
+    const unknown = await verifyEmailMinimum(
+      "owner@example.com",
+      async () => { throw Object.assign(new Error("timeout"), { code: "ETIMEOUT" }); },
+    );
+    expect(mailboxVerificationStatus(null, unknown)).toBe("unverified");
+    // Ni siquiera un "valid" del proveedor promueve algo que no pudimos resolver.
+    expect(mailboxVerificationStatus("valid", unknown)).toBe("unverified");
+  });
+
   it("promotes only provider-valid mailboxes beyond MX-only", async () => {
     const minimum = await verifyEmailMinimum(
       "owner@example.com",

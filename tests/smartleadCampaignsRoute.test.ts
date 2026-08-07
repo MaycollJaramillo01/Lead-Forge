@@ -1,7 +1,5 @@
 ﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const WS = "11111111-1111-4111-8111-111111111111";
-
 const { listSmartleadCampaigns, countSmartleadPending, requireApprovedSession } = vi.hoisted(() => ({
   listSmartleadCampaigns: vi.fn(),
   countSmartleadPending: vi.fn().mockResolvedValue(0),

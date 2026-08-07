@@ -95,17 +95,38 @@ function isoValue(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/**
+ * Un run 'queued' que nadie tomó y uno 'sending' que dejó de reportar son
+ * problemas distintos y no pueden compartir umbral: si Inngest nunca recoge el
+ * evento (event key inválida, app sin sincronizar), el run quedaba ocupando uno
+ * de los 2 cupos activos durante 4 horas y el panel solo decía "ya hay 2
+ * ejecuciones activas", sin pista de la causa real.
+ */
+const QUEUED_PICKUP_GRACE_MINUTES = 15;
+const PROGRESS_TIMEOUT_HOURS = 4;
+
 async function expireStaleRuns(workspaceId: string) {
   const sql = getSql();
   await sql`
     UPDATE smartlead_sync_runs
     SET status = 'failed',
-        error = COALESCE(error, 'La ejecución dejó de reportar progreso durante 4 horas.'),
+        error = COALESCE(
+          error,
+          CASE WHEN status = 'queued'
+            THEN 'El procesador en segundo plano nunca tomó esta ejecución. Verificá INNGEST_EVENT_KEY y que la app esté sincronizada con Inngest.'
+            ELSE 'La ejecución dejó de reportar progreso durante 4 horas.'
+          END
+        ),
         completed_at = COALESCE(completed_at, NOW()),
         updated_at = NOW()
     WHERE workspace_id = ${workspaceId}
       AND status = ANY(${ACTIVE_STATUSES}::text[])
-      AND updated_at < NOW() - INTERVAL '4 hours'
+      AND (
+        (status = 'queued'
+          AND updated_at < NOW() - make_interval(mins => ${QUEUED_PICKUP_GRACE_MINUTES}))
+        OR (status <> 'queued'
+          AND updated_at < NOW() - make_interval(hours => ${PROGRESS_TIMEOUT_HOURS}))
+      )
   `;
 }
 

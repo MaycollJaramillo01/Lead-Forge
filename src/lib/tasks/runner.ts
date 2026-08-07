@@ -217,9 +217,24 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   const successful = settled
     .filter((result): result is PromiseFulfilledResult<NormalizedLead[]> => result.status === "fulfilled")
     .flatMap((result) => result.value);
-  if (!successful.length && settled.every((result) => result.status === "rejected")) {
-    const first = settled.find((result): result is PromiseRejectedResult => result.status === "rejected");
-    throw first?.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
+  // Un fallo parcial cerraba la tarea en 'completed' con menos leads y sin
+  // rastro de qué fuente se cayó: quedaba como si el mercado estuviera vacío.
+  const failures = settled.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (failures.length) {
+    console.warn("[discover] fuentes caídas", {
+      industry: input.industry,
+      location: [input.city, input.state, input.zip].filter(Boolean).join(", "),
+      failed: failures.length,
+      total: settled.length,
+      errors: failures.map((failure) =>
+        failure.reason instanceof Error ? failure.reason.message : String(failure.reason),
+      ),
+    });
+  }
+  if (!successful.length && failures.length === settled.length) {
+    throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
   }
   return successful;
 }
@@ -270,7 +285,10 @@ async function auditDiscoveredLeads(
   return filterLeadsForPersistence(dedupeAndRankLeads(enriched), requirePhone);
 }
 
-async function persistLead(taskId: string, lead: PreparedLead, workspaceId?: string): Promise<string> {
+// workspaceId es obligatorio: es parte de la clave de conflicto del upsert. Con
+// él opcional, un lead sin subcuenta no deduplicaba contra nada (los NULL no
+// colisionan en un índice único) y se insertaba repetido en cada corrida.
+async function persistLead(taskId: string, lead: PreparedLead, workspaceId: string): Promise<string> {
   const sql = getSql();
   const category = lead.latinoSignal
     ? `${lead.raw.category} · ${lead.latinoSignal}`
@@ -309,9 +327,12 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId?: str
       ${lead.audit ? JSON.stringify(lead.audit) : null}::jsonb,
       ${JSON.stringify({ sourceId: lead.raw.source_id, rawTags: lead.raw.raw_tags })}::jsonb,
       ${lead.audit ? new Date() : null}, NOW(), NOW(),
-      ${workspaceId ?? null}
+      ${workspaceId}
     )
-    ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
+    -- La clave de conflicto incluye la subcuenta a propósito. Con UNIQUE sobre
+    -- dedupe_key a secas, el segundo cliente que captaba el mismo negocio
+    -- pisaba la fila del primero en vez de crear la suya, y nunca veía el lead.
+    ON CONFLICT (workspace_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
       phone_e164 = COALESCE(NULLIF(EXCLUDED.phone_e164, ''), leads.phone_e164),
       phone_timezone = COALESCE(EXCLUDED.phone_timezone, leads.phone_timezone),

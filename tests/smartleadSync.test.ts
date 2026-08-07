@@ -2,14 +2,13 @@
 
 const WS = "11111111-1111-4111-8111-111111111111";
 
-const { sql, pushLeadsToSmartlead, updateExistingLeadsInSmartlead } = vi.hoisted(() => ({
+const { sql, pushLeadsToSmartlead } = vi.hoisted(() => ({
   sql: vi.fn(),
   pushLeadsToSmartlead: vi.fn(),
-  updateExistingLeadsInSmartlead: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
-vi.mock("@/lib/smartlead", () => ({ pushLeadsToSmartlead, updateExistingLeadsInSmartlead }));
+vi.mock("@/lib/smartlead", () => ({ pushLeadsToSmartlead }));
 
 import { countSmartleadPending, runSmartleadSyncBatch } from "@/lib/smartlead-sync";
 
@@ -27,14 +26,12 @@ const pendingRow = {
   linkedin: "https://linkedin.com/company/acme-roofing",
   pain_score: 75,
   recommended_service: "email",
-  already_synced: false,
 };
 
 describe("runSmartleadSyncBatch", () => {
   beforeEach(() => {
     sql.mockReset();
     pushLeadsToSmartlead.mockReset();
-    updateExistingLeadsInSmartlead.mockReset();
   });
 
   it("exports existing scraped fields without running contact or website enrichment", async () => {
@@ -86,33 +83,28 @@ describe("runSmartleadSyncBatch", () => {
     expect(sql).toHaveBeenCalledTimes(2);
   });
 
-  it("repairs a previously synced lead using score fallbacks", async () => {
-    sql.mockResolvedValueOnce([{
-      ...pendingRow,
-      pain_score: 100,
-      recommended_service: "ads",
-      already_synced: true,
-    }]);
-    updateExistingLeadsInSmartlead.mockResolvedValueOnce({
-      ok: true,
+  // Un 200 parcial confirma unos leads y otros no: solo se marcan los
+  // confirmados, el resto sigue pendiente para el próximo run.
+  it("marks only the ids Smartlead confirmed on a partial batch", async () => {
+    sql.mockResolvedValueOnce([pendingRow, { ...pendingRow, id: "221401" }]);
+    pushLeadsToSmartlead.mockResolvedValueOnce({
+      ok: false,
       status: 200,
       processedIds: ["221400"],
-      response: { updated: 1 },
+      error: "Smartlead rechazó 1 lead(s) del lote",
+      response: { invalid_emails: ["owner@example.com"] },
     });
     sql.mockResolvedValueOnce([{ id: "221400" }]);
 
     const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
-    expect(pushLeadsToSmartlead).not.toHaveBeenCalled();
-    expect(updateExistingLeadsInSmartlead).toHaveBeenCalledWith({
-      campaignId: "3742871",
-      leads: [expect.objectContaining({
-        id: "221400",
-        painScore: 100,
-        recommendedService: "ads",
-      })],
-    });
     expect(summary.processed).toBe(1);
+    expect(summary.syncResult.ok).toBe(false);
+    const updateQuery = (sql.mock.calls[1]?.[0] as TemplateStringsArray).join(" ");
+    expect(updateQuery).toContain("synced_to_smartlead = true");
+    // markSmartleadSynced ya no reescribe datos de negocio.
+    expect(updateQuery).not.toContain("pain_score");
+    expect(updateQuery).not.toContain("recommended_service");
   });
 
   it("leaves leads unsynced and skips the UPDATE when Smartlead rejects the request", async () => {
@@ -194,7 +186,6 @@ describe("runSmartleadSyncBatch", () => {
     const summary = await runSmartleadSyncBatch({ campaignId: "3742871", workspaceId: WS, limit: 200 });
 
     expect(pushLeadsToSmartlead).not.toHaveBeenCalled();
-    expect(updateExistingLeadsInSmartlead).not.toHaveBeenCalled();
     expect(summary).toMatchObject({
       selected: 1,
       enriched: 0,

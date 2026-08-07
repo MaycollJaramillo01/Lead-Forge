@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  listSmartleadCampaigns,
-  pushLeadsToSmartlead,
-  updateExistingLeadsInSmartlead,
-} from "@/lib/smartlead";
+import { listSmartleadCampaigns, pushLeadsToSmartlead } from "@/lib/smartlead";
 
 const baseLead = {
   id: "1",
@@ -85,9 +81,13 @@ describe("pushLeadsToSmartlead", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("https://api.smartlead.ai/api/v1/campaigns/3742871/leads");
+    // La API v1 de Smartlead autentica por query param, no por header.
+    expect(url).toBe(
+      "https://server.smartlead.ai/api/v1/campaigns/3742871/leads?api_key=test-key",
+    );
     expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer test-key");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     const body = JSON.parse(init.body as string);
     expect(body.lead_list).toEqual([
       {
@@ -173,35 +173,104 @@ describe("pushLeadsToSmartlead", () => {
     });
   });
 
-  it("finds and updates an existing lead with the exact Smartlead custom-field names", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({
-        status: 200,
-        text: async () => JSON.stringify({
-          total_leads: "1",
-          data: [{ lead: { id: 987, email: "owner@example.com" } }],
-        }),
-      })
-      .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({ ok: true }) });
+  // Un 200 NO significa que Smartlead aceptó el lote entero. Marcar todo como
+  // sincronizado ante cualquier 200 hacía que los leads rechazados salieran de
+  // la cola de pendientes para siempre sin haber llegado nunca a la campaña.
+  it("does not mark leads Smartlead rejected inside a 200 response", async () => {
+    const second = { ...baseLead, id: "2", email: "Bad@Example.com" };
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({
+        ok: true,
+        upload_count: 1,
+        invalid_emails: ["bad@example.com"],
+      }),
+    });
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await updateExistingLeadsInSmartlead({
+    const result = await pushLeadsToSmartlead({
       campaignId: "3742871",
-      leads: [baseLead],
+      leads: [baseLead, second],
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1]![0]).toBe(
-      "https://api.smartlead.ai/api/v1/campaigns/3742871/leads/987",
-    );
-    expect(fetchMock.mock.calls[1]![1].headers.Authorization).toBe("Bearer test-key");
-    const updateBody = JSON.parse(fetchMock.mock.calls[1]![1].body as string);
-    expect(updateBody.custom_fields).toEqual({
-      "Pain score": 82,
-      "Recommended service": "email",
+    expect(result.ok).toBe(false);
+    expect(result.processedIds).toEqual(["1"]);
+    expect(result).toMatchObject({ error: "Smartlead rechazó 1 lead(s) del lote" });
+  });
+
+  it("reads rejection lists whose entries are objects, not plain emails", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({
+        ok: true,
+        unsubscribed_leads: [{ email: "OWNER@example.com", id: 5 }],
+      }),
     });
-    expect(result).toMatchObject({ ok: true, processedIds: ["1"] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result.processedIds).toEqual([]);
+    expect(result.ok).toBe(false);
+  });
+
+  // already_added_to_campaign SÍ está en la campaña: eso es éxito, no rechazo.
+  it("treats leads already in the campaign as successfully synced", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, already_added_to_campaign: 1 }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result.ok).toBe(true);
+    expect(result.processedIds).toEqual(["1"]);
+  });
+
+  // El tope del plan corta la importación sin decir qué leads quedaron fuera:
+  // no se puede confirmar nada, así que nada se marca como enviado.
+  it("confirms nothing when Smartlead reports the plan lead limit exhausted", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ ok: true, is_lead_limit_exhausted: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result).toMatchObject({ ok: false, processedIds: [] });
+  });
+
+  it("surfaces an error reported in the body of a 200", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ ok: false, error: "campaign is archived" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result).toMatchObject({
+      ok: false,
+      processedIds: [],
+      error: "campaign is archived",
+    });
+  });
+
+  it("reports a network failure instead of throwing", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(
+      Object.assign(new Error("The operation was aborted due to timeout"), {
+        name: "TimeoutError",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await pushLeadsToSmartlead({ campaignId: "3742871", leads: [baseLead] });
+
+    expect(result).toMatchObject({ ok: false, status: 502, processedIds: [] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("no respondió");
   });
 });
 
@@ -239,10 +308,11 @@ describe("listSmartleadCampaigns", () => {
 
     const result = await listSmartleadCampaigns();
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://server.smartlead.ai/api/v1/campaigns",
-      { method: "GET", headers: { Accept: "application/json", Authorization: "Bearer test-key" } },
-    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://server.smartlead.ai/api/v1/campaigns?api_key=test-key");
+    expect(init.method).toBe("GET");
+    expect(init.headers.Authorization).toBe("Bearer test-key");
     expect(result).toEqual({
       ok: true,
       campaigns: [

@@ -1,6 +1,7 @@
 import { getSql } from "@/lib/db";
 import { buildVolumeCombos, volumeDayNumber } from "@/lib/markets/volumeBatch";
 import { enqueueScrapeTask } from "@/lib/tasks/service";
+import { getDefaultWorkspaceId } from "@/lib/workspaces";
 
 const CITIES = Math.max(1, Number(process.env.VOLUME_BATCH_CITIES ?? "10"));
 const INDUSTRIES = Math.max(1, Number(process.env.VOLUME_BATCH_INDUSTRIES ?? "8"));
@@ -32,17 +33,23 @@ export async function enqueueVolumeBatch(at: Date): Promise<VolumeBatchResult> {
     industries: INDUSTRIES,
     offset: volumeDayNumber(at),
   });
+  // Misma subcuenta para el chequeo y para el encolado: ver runDailyNiche.
+  const workspaceId = await getDefaultWorkspaceId();
   const sql = getSql();
   let enqueued = 0;
   let duplicates = 0;
 
   for (const combo of combos) {
     // Si el cron reintenta el mismo día, no volver a encolar lo ya encolado.
+    // Una tarea en 'error' NO cuenta como encolada: dejarla contar hacía que un
+    // fallo de entrega perdiera esa combinación por el resto del día.
     const existing = (await sql`
       SELECT id FROM scrape_tasks
       WHERE request_payload->>'volumeBatchKey' = ${batchKey}
         AND request_payload->>'city' = ${combo.city}
         AND request_payload->>'industry' = ${combo.industry}
+        AND workspace_id = ${workspaceId}
+        AND COALESCE(status, '') <> 'error'
       LIMIT 1
     `) as Array<Record<string, unknown>>;
     if (existing[0]) {
@@ -56,6 +63,7 @@ export async function enqueueVolumeBatch(at: Date): Promise<VolumeBatchResult> {
       city: combo.city,
       state: combo.state,
       volumeBatchKey: batchKey,
+      workspaceId,
     });
     enqueued += 1;
   }

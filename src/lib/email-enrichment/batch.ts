@@ -183,6 +183,16 @@ export async function processEmailCandidates(
 
     if (existingEmail) {
       const minimum = await dependencies.verifyMinimum(existingEmail);
+      // El resolver falló por algo pasajero: reintentar, no condenar el lead.
+      if (minimum.status === "unknown") {
+        await dependencies.mark(candidate, {
+          state: "retryable",
+          error: minimum.reason,
+          nextAttemptAt: retryAt(candidate.attempts),
+        });
+        summary.retryable++;
+        continue;
+      }
       const status = mailboxVerificationStatus(null, minimum);
       await dependencies.mark(candidate, {
         state: status === "invalid" ? "invalid" : "completed",
@@ -235,6 +245,25 @@ export async function processEmailCandidates(
       }
 
       const minimum = await dependencies.verifyMinimum(result.email);
+      // Hunter ya cobró el crédito y devolvió un email: guardarlo sin verificar
+      // y reintentar la verificación después es mejor que tirarlo o marcarlo
+      // inválido por un fallo de DNS nuestro.
+      if (minimum.status === "unknown") {
+        await dependencies.mark(candidate, {
+          state: "retryable",
+          email: minimum.email,
+          ownerName: result.name,
+          ownerPosition: result.position,
+          confidence: result.confidence,
+          verificationStatus: "unverified",
+          verificationSource: null,
+          error: minimum.reason,
+          nextAttemptAt: retryAt(candidate.attempts),
+        });
+        summary.found++;
+        summary.retryable++;
+        continue;
+      }
       const verificationStatus = mailboxVerificationStatus(
         result.verificationStatus,
         minimum,

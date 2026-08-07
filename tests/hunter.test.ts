@@ -15,7 +15,11 @@ vi.mock("@/lib/usage/log", () => ({
 }));
 vi.mock("@/lib/budget/hunter", () => ({ workspaceHunterCap }));
 
-import { findEmail, HunterRetryableError } from "@/lib/providers/hunter";
+import {
+  findEmail,
+  HunterRetryableError,
+  isTransientNetworkError,
+} from "@/lib/providers/hunter";
 
 describe("Hunter budget and transient failures", () => {
   beforeEach(() => {
@@ -130,6 +134,67 @@ describe("Hunter budget and transient failures", () => {
       "domain-search",
       "BUDGET_HUNTER_MONTHLY",
       undefined,
+    );
+  });
+});
+// Abortar un fetch lanza un DOMException AbortError, NO un TypeError: la
+// clasificación anterior (`err instanceof TypeError`) nunca daba true para el
+// timeout de 20 s, así que un corte de red cobraba 1 crédito y dejaba el lead
+// marcado "sin email" en vez de reintentable.
+describe("isTransientNetworkError", () => {
+  it("treats aborts, timeouts and socket errors as retryable", () => {
+    for (const error of [
+      Object.assign(new Error("This operation was aborted"), { name: "AbortError" }),
+      Object.assign(new Error("The operation timed out"), { name: "TimeoutError" }),
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect"), { code: "ECONNRESET" }),
+      }),
+      Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      }),
+      new Error("socket hang up"),
+    ]) {
+      expect(isTransientNetworkError(error)).toBe(true);
+    }
+  });
+
+  it("does not retry a genuine application error", () => {
+    expect(isTransientNetworkError(new Error("domain is required"))).toBe(false);
+    expect(isTransientNetworkError(new SyntaxError("Unexpected token < in JSON"))).toBe(false);
+    expect(isTransientNetworkError("boom")).toBe(false);
+    expect(isTransientNetworkError(null)).toBe(false);
+  });
+});
+
+describe("findEmail on a timed-out request", () => {
+  beforeEach(() => {
+    vi.stubEnv("HUNTER_API_KEY", "test-key");
+    reserveMonthlyBudget.mockReset();
+    finalizeUsageReservation.mockReset();
+    logUsage.mockReset();
+    workspaceHunterCap.mockReset().mockResolvedValue(600);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("releases the reservation and throws retryable instead of burning a credit", async () => {
+    reserveMonthlyBudget.mockResolvedValue({
+      allowed: true,
+      cap: 600,
+      used: 3,
+      reservationId: "res-1",
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(
+      Object.assign(new Error("This operation was aborted"), { name: "AbortError" }),
+    ));
+
+    await expect(findEmail("example.com", null)).rejects.toBeInstanceOf(HunterRetryableError);
+    expect(finalizeUsageReservation).toHaveBeenCalledWith(
+      "res-1",
+      expect.objectContaining({ release: true }),
     );
   });
 });

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { inngest } from "@/lib/inngest/client";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { getWorkspaceId, requireApprovedSession } from "@/lib/security/session";
+import { getWorkspaceId, isAdminSession, requireApprovedSession } from "@/lib/security/session";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,16 @@ export async function POST(request: Request) {
   }
 
   const { limit, workspaceOnly } = parsed.data;
-  const scopeWorkspaceId = workspaceOnly ? (workspaceId ?? undefined) : undefined;
+  // El lote de agencia recorre TODAS las subcuentas y gasta la cuota de Hunter
+  // de cada una: es una decisión de producto, pero solo un admin puede tomarla.
+  // Antes cualquier usuario aprobado lo disparaba y quemaba presupuesto de
+  // clientes a los que ni siquiera pertenece. Un no-admin queda acotado a la
+  // suya en vez de recibir un error.
+  const agencyWide = !workspaceOnly && isAdminSession(session);
+  const scopeWorkspaceId = agencyWide ? undefined : (workspaceId ?? undefined);
+  if (!agencyWide && !scopeWorkspaceId) {
+    return NextResponse.json({ error: "No workspace" }, { status: 403 });
+  }
 
   const result = await inngest.send({
     name: "email/enrichment.batch.requested",
