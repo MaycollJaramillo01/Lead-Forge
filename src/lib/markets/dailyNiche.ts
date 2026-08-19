@@ -1,6 +1,6 @@
 import { INDUSTRIES } from "@/lib/industry/map";
 
-export type DailyNicheCountry = "US" | "GB" | "CA";
+export type DailyNicheCountry = "US" | "GB" | "CA" | "ES";
 
 export interface DailyNicheMarket {
   city: string;
@@ -8,7 +8,12 @@ export interface DailyNicheMarket {
   region: string;
 }
 
-const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
+/**
+ * Mercados por país. Exportado porque los perfiles de captura por subcuenta
+ * (src/lib/markets/volumeBatch.ts) reusan estas mismas listas: una sola fuente
+ * de verdad de "qué ciudades se barren en cada país".
+ */
+export const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
   US: [
     { city: "Los Angeles", state: "CA", region: "West" },
     { city: "Houston", state: "TX", region: "Texas" },
@@ -51,6 +56,28 @@ const DAILY_MARKETS: Record<DailyNicheCountry, DailyNicheMarket[]> = {
     { city: "Winnipeg", state: "MB", region: "Manitoba" },
     { city: "Surrey", state: "BC", region: "British Columbia" },
     { city: "Laval", state: "QC", region: "Quebec" },
+  ],
+  /**
+   * Plazas turísticas densas de España. Sin provincia a propósito: varios
+   * nombres provinciales en OSM son bilingües ("Alacant / Alicante") y un
+   * nombre que no existe deja el área vacía y devuelve 0 leads. La consulta
+   * ya queda acotada a España por el área ISO3166-1.
+   */
+  ES: [
+    { city: "Barcelona", state: "", region: "Cataluña" },
+    { city: "Madrid", state: "", region: "Madrid" },
+    { city: "Málaga", state: "", region: "Andalucía" },
+    { city: "Marbella", state: "", region: "Andalucía" },
+    { city: "Benidorm", state: "", region: "Comunidad Valenciana" },
+    { city: "Alicante", state: "", region: "Comunidad Valenciana" },
+    { city: "Valencia", state: "", region: "Comunidad Valenciana" },
+    { city: "Palma", state: "", region: "Islas Baleares" },
+    { city: "Las Palmas de Gran Canaria", state: "", region: "Canarias" },
+    { city: "Santa Cruz de Tenerife", state: "", region: "Canarias" },
+    { city: "Sevilla", state: "", region: "Andalucía" },
+    { city: "Granada", state: "", region: "Andalucía" },
+    { city: "Salou", state: "", region: "Cataluña" },
+    { city: "Girona", state: "", region: "Cataluña" },
   ],
   GB: [
     { city: "London", state: "Greater London", region: "England" },

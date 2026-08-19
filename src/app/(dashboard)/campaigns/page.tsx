@@ -141,7 +141,7 @@ export default async function CampaignsPage() {
                     : "—"}
                 </td>
                 <td className="px-6 py-3.5 text-right">
-                  {t.leads_count && Number(t.leads_count) > 0 && (
+                  {Number(t.leads_count ?? 0) > 0 && (
                     <a
                       href={`/api/leads/export?task=${t.id}`}
                       className="text-xs font-semibold text-muted-foreground underline underline-offset-4 hover:text-foreground"

@@ -35,30 +35,61 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Roofing",
     naics: "238160",
     osm: [{ k: "craft", v: "roofer" }, { k: "shop", v: "roofer" }],
+    // Medido 2026-08-18 contra producción: 84 de 130 tareas de roofing
+    // cerraron en 0. craft=roofer tiene 5.944 objetos en TODO el planeta
+    // (casi todos en Europa), así que en EE. UU. la etiqueta específica no
+    // existe. Los oficios reales quedan como office=company o craft=* con
+    // otro valor, y solo el nombre los identifica: mismo mecanismo
+    // broadOsm + nameHints que ya usan cleaning y contractors.
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
+    nameHints: [
+      "roof", "roofer", "roofing", "techo", "techos", "techado",
+      "shingle", "gutter", "siding", "waterproofing", "impermeabiliza",
+    ],
   },
   {
     slug: "hvac",
     name: "HVAC",
     naics: "238220",
     osm: [{ k: "craft", v: "hvac" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }],
+    nameHints: [
+      "hvac", "heating", "cooling", "air conditioning", "furnace",
+      "refrigeration", "aire acondicionado", "climatiza", "calefaccion",
+    ],
   },
   {
     slug: "plumbing",
     name: "Plumbing",
     naics: "238220",
     osm: [{ k: "craft", v: "plumber" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
+    nameHints: [
+      "plumb", "plumber", "plumbing", "plomer", "fontaner",
+      "drain", "sewer", "rooter", "pipe", "water heater",
+    ],
   },
   {
     slug: "painting",
     name: "Painting",
     naics: "238320",
     osm: [{ k: "craft", v: "painter" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }],
+    nameHints: [
+      "paint", "painter", "painting", "pintor", "pintura",
+      "drywall", "stucco", "coating", "finishes",
+    ],
   },
   {
     slug: "landscaping",
     name: "Landscaping",
     naics: "561730",
     osm: [{ k: "craft", v: "gardener" }, { k: "shop", v: "garden_centre" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }],
+    nameHints: [
+      "landscap", "lawn", "garden", "jardin", "paisaj",
+      "tree service", "irrigation", "sprinkler", "yard",
+    ],
   },
   {
     slug: "cleaning",
@@ -82,12 +113,22 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Flooring",
     naics: "238330",
     osm: [{ k: "craft", v: "floorer" }, { k: "shop", v: "flooring" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
+    nameHints: [
+      "floor", "flooring", "piso", "pisos", "carpet",
+      "tile", "hardwood", "laminate", "azulejo",
+    ],
   },
   {
     slug: "remodeling",
     name: "Remodeling",
     naics: "236118",
     osm: [{ k: "craft", v: "carpenter" }, { k: "shop", v: "doityourself" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
+    nameHints: [
+      "remodel", "renovation", "renovat", "restoration", "remodela",
+      "kitchen", "bath", "cabinet", "carpentry", "carpinter", "handyman",
+    ],
   },
   {
     slug: "restaurants",
@@ -134,6 +175,11 @@ export const INDUSTRIES: IndustryDef[] = [
     name: "Junk car removal",
     naics: "423930",
     osm: [{ k: "shop", v: "scrap_yard" }, { k: "amenity", v: "recycling" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }],
+    nameHints: [
+      "junk", "salvage", "scrap", "wrecking", "wrecker",
+      "auto parts", "towing", "chatarra", "yonke", "desguace",
+    ],
   },
   {
     slug: "contractors",
@@ -143,7 +189,7 @@ export const INDUSTRIES: IndustryDef[] = [
     // office=construction_company is rare in OSM tagging practice; most general
     // contractors end up mapped generically as office=company. Same fix as
     // cleaning: keep the broad tag only when the name reads as a contractor.
-    broadOsm: [{ k: "office", v: "company" }],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
     nameHints: [
       "construction", "contractor", "contracting", "builder", "building",
       "remodel", "renovation", "masonry", "concrete", "excavat", "demolition",

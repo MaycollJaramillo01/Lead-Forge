@@ -4,6 +4,7 @@ import { OWNER_USER_ID } from "@/lib/auth/owner";
 export interface WorkspaceRef {
   id: string;
   name: string;
+  slug?: string;
 }
 
 /**
@@ -53,12 +54,17 @@ export async function getDefaultWorkspaceId(): Promise<string> {
   return String(row.id);
 }
 
-/** Todas las subcuentas, para los procesos de fondo que no tienen sesión. */
-export async function listWorkspaces(): Promise<WorkspaceRef[]> {
+/**
+ * Todas las subcuentas, para los procesos de fondo que no tienen sesión.
+ * Incluye el slug porque es la clave con la que el barrido en volumen busca el
+ * perfil de captura de cada cliente (WORKSPACE_CAPTURE_PROFILES).
+ */
+export async function listWorkspaces(): Promise<Required<WorkspaceRef>[]> {
   const sql = getSql();
-  const rows = await sql`SELECT id::text AS id, name FROM workspaces ORDER BY name`;
+  const rows = await sql`SELECT id::text AS id, name, slug FROM workspaces ORDER BY name`;
   return (rows as Array<Record<string, unknown>>).map((row) => ({
     id: String(row.id),
     name: String(row.name),
+    slug: String(row.slug),
   }));
 }
