@@ -9,6 +9,46 @@ estimados.
 
 ---
 
+## Actualización 2026-08-18
+
+Lo de abajo sigue siendo válido como radiografía del 3 de agosto, pero estas
+cinco cosas cambiaron y contradicen la tabla del resumen:
+
+1. **La captura ya no cae toda en una subcuenta.** El barrido en volumen y el
+   nicho diario resolvían `getDefaultWorkspaceId()`, así que los ~2.000
+   leads/día iban íntegros a Cluster: medido, 20.461 leads en 7 días contra 2
+   de FDS.UK y 0 de MAO AGENCY. Ahora cada subcuenta tiene perfil propio en
+   `WORKSPACE_CAPTURE_PROFILES` (Cluster→US, FDS.UK→GB, MAO→ES) y el cron las
+   recorre todas: 240 tareas por corrida en vez de 80.
+
+2. **Los oficios rendían cero por diseño, no por un bug de consulta.**
+   `craft=roofer` tiene 5.944 objetos en todo el planeta, casi todos en
+   Europa. Medido a 90 días: painting 0,3 leads/tarea, roofing 1,1, plumbing
+   1,5 — contra restaurants 281 y beauty 68. Se les dio el escape
+   `broadOsm` + `nameHints` que ya usaban cleaning y contractors (plumbing en
+   Los Ángeles pasó de ~1,5 a 25). **OSM no es fuente de oficios en EE. UU.**
+
+3. **Google Places ya persiste.** Deja de ser solo exploración en vivo, pero
+   acotado: únicamente en los rubros que OSM no cubre, solo si la tarea vino
+   casi vacía, una consulta por tarea y con tope diario de 30. El cupo son
+   1.000 llamadas/mes gratis y gastarlo en restaurants lo agotaba en un día.
+   **Hoy no dispara: `GOOGLE_PLACES_API_KEY` está vacía en el `.env`.**
+
+4. **Siete plazas devolvían cero porque su área OSM se llama distinto**
+   (Edinburgh→City of Edinburgh, Glasgow→Glasgow City, Nottingham, Leicester,
+   Belfast, Valencia→València, Alicante→Alacant / Alicante). Resueltas por
+   `OSM_CITY_ALIASES`.
+
+5. **Cero leads con una fuente caída ahora es error, no mercado vacío.** Los
+   scrapers sin fuentes configuradas "tienen éxito" devolviendo `[]`, así que
+   un 429 de Overpass cerraba la tarea en `completed` con 0 leads. Era
+   indistinguible de una plaza sin negocios y nadie la reintentaba.
+
+Sigue pendiente: registros de licencias (0 fuentes; cada padrón necesita
+revisión de sus términos antes de habilitarlo) y feeds RSS (0 fuentes).
+
+---
+
 ## Índice
 
 1. [Resumen: qué funciona y qué no](#1-resumen-qué-funciona-y-qué-no)
