@@ -4,6 +4,7 @@ import {
   volumeDayNumber,
   VOLUME_INDUSTRIES,
   VOLUME_MARKETS,
+  WORKSPACE_CAPTURE_PROFILES,
 } from "@/lib/markets/volumeBatch";
 
 describe("buildVolumeCombos", () => {
@@ -57,5 +58,39 @@ describe("volumeDayNumber", () => {
     const nextDay = volumeDayNumber(new Date("2026-08-03T00:30:00.000Z"));
     expect(morning).toBe(night);
     expect(nextDay).toBe(morning + 1);
+  });
+});
+
+/**
+ * El techo de la meta de 2.000/día no eran las fuentes, era el catálogo de
+ * mercados. Con 20 ciudades × 16 rubros había 320 combinaciones únicas contra
+ * 2.400 turnos por ventana de dedupe (80/día × 30 días): cada combinación se
+ * repetía ~7,5 veces y desde la segunda pasada rendía ~0 por diseño.
+ */
+describe("capacidad frente a la ventana de dedupe", () => {
+  const TURNOS_POR_VENTANA = 80 * 30;
+
+  it("hay más combinaciones únicas que turnos, para no repetir dentro de la ventana", () => {
+    const combinaciones = VOLUME_MARKETS.length * VOLUME_INDUSTRIES.length;
+    expect(combinaciones).toBeGreaterThanOrEqual(TURNOS_POR_VENTANA);
+  });
+
+  it("no hay ciudades duplicadas en el catálogo", () => {
+    const claves = VOLUME_MARKETS.map((m) => `${m.city}|${m.state}`);
+    expect(new Set(claves).size).toBe(claves.length);
+  });
+
+  // Cada subcuenta es un cliente distinto: si dos compartieran país y mercados
+  // estaríamos vendiendo el mismo inventario dos veces.
+  it("cada subcuenta captura en su propio país", () => {
+    const paises = Object.values(WORKSPACE_CAPTURE_PROFILES).map((p) => p.country);
+    expect(new Set(paises).size).toBe(paises.length);
+  });
+
+  it("cada perfil tiene mercados y rubros propios cargados", () => {
+    for (const [slug, profile] of Object.entries(WORKSPACE_CAPTURE_PROFILES)) {
+      expect(profile.markets.length, slug).toBeGreaterThan(0);
+      expect(profile.industries.length, slug).toBeGreaterThan(0);
+    }
   });
 });
