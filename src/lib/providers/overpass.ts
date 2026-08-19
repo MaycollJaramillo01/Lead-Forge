@@ -61,7 +61,17 @@ interface AreaSpec {
  * por país. Solo entradas verificadas contra Overpass.
  */
 const OSM_CITY_ALIASES: Record<string, string> = {
+  // Verificado 2026-08-18 contra Nominatim; entre paréntesis la relación OSM.
+  // Cada una de estas ciudades devolvía CERO en silencio: el área no existe
+  // con su nombre corriente, así que la consulta corría sobre un área vacía.
   "GB:london": "Greater London",
+  "GB:edinburgh": "City of Edinburgh", // relation/1920901
+  "GB:glasgow": "Glasgow City", // relation/1906767
+  "GB:nottingham": "City of Nottingham", // relation/123292
+  "GB:leicester": "City of Leicester", // relation/162353
+  "GB:belfast": "Belfast City District", // relation/19414244
+  "ES:valencia": "València", // relation/344953
+  "ES:alicante": "Alacant / Alicante", // relation/342792
 };
 
 function resolveArea(p: DiscoveryParams): AreaSpec {
@@ -82,11 +92,19 @@ function resolveArea(p: DiscoveryParams): AreaSpec {
     // 0 leads en el mercado más grande del Reino Unido (verificado contra
     // Overpass: 0 relaciones "London" vs 6.040 restaurantes en el área
     // "Greater London").
-    const city = OSM_CITY_ALIASES[`${country}:${p.city.trim().toLowerCase()}`] ?? p.city;
+    const alias = OSM_CITY_ALIASES[`${country}:${p.city.trim().toLowerCase()}`];
+    const city = alias ?? p.city;
     // Si la ciudad resuelta ES la región, anidarla dentro de sí misma da
     // vacío; en ese caso se busca directamente sobre el área.
     const rawState = p.state?.trim();
-    const stateCode = rawState && rawState.toLowerCase() === city.toLowerCase() ? undefined : rawState;
+    // Con alias no se anida por región. Varias de estas áreas son autoridades
+    // unitarias que NO están dentro del condado del que llevan el nombre
+    // ("City of Leicester" no cae dentro de "Leicestershire"), así que anidar
+    // devolvía vacío igual que antes. El nombre con alias ya es inequívoco y
+    // el área de país sigue acotando la consulta.
+    const stateCode = alias || (rawState && rawState.toLowerCase() === city.toLowerCase())
+      ? undefined
+      : rawState;
     // A same-named city exists in other countries (Santa Ana/El Salvador,
     // Brownsville/PA vs TX). Constrain every result element to the country area
     // as well, which is a reliable node-in-area filter, so homonyms drop out.

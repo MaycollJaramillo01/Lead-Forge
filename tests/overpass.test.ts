@@ -167,3 +167,45 @@ describe("parseOverpassResponse", () => {
     ]);
   });
 });
+
+/**
+ * Verificado contra Nominatim el 2026-08-18: 5 de las 15 plazas del Reino
+ * Unido y 2 de las 14 de España no existen en OSM con su nombre corriente, y
+ * la consulta corría sobre un área vacía devolviendo CERO en silencio.
+ * Edimburgo cerró una tarea de restaurantes en 0 leads sin marcar error.
+ */
+describe("alias de ciudades cuyo límite OSM se llama distinto", () => {
+  it("traduce el nombre corriente al nombre real del área", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", country: "GB", city: "Edinburgh", state: "Scotland",
+    });
+    expect(ql).toContain('area["name"="City of Edinburgh"]');
+    expect(ql).not.toContain('area["name"="Edinburgh"]');
+  });
+
+  // "City of Leicester" es autoridad unitaria: NO cae dentro del área
+  // "Leicestershire", así que anidarla por región vuelve a dar vacío.
+  it("no anida por región cuando hay alias", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", country: "GB", city: "Leicester", state: "Leicestershire",
+    });
+    expect(ql).toContain('area["name"="City of Leicester"]');
+    expect(ql).not.toContain('area["name"="Leicestershire"]');
+    expect(ql).not.toContain("area.st");
+  });
+
+  it("sigue anidando por región cuando la ciudad no tiene alias", () => {
+    const ql = buildOverpassQL("restaurants", {
+      industry: "restaurants", country: "GB", city: "Manchester", state: "Greater Manchester",
+    });
+    expect(ql).toContain('area["name"="Greater Manchester"]');
+    expect(ql).toContain("area.st");
+  });
+
+  it("cubre los acentos y los nombres bilingües de España", () => {
+    expect(buildOverpassQL("hotels", { industry: "hotels", country: "ES", city: "Valencia" }))
+      .toContain('area["name"="València"]');
+    expect(buildOverpassQL("hotels", { industry: "hotels", country: "ES", city: "Alicante" }))
+      .toContain('area["name"="Alacant / Alicante"]');
+  });
+});
