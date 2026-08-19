@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireApprovedSession, isAdminSession } from "@/lib/security/session";
-import {
-  markBatchAccepted,
-  releaseBatch,
-  reserveHotLeadsForDialer,
-} from "@/lib/outreach/call-queue";
+import { reserveHotLeadsForDialer } from "@/lib/outreach/call-queue";
+import { DialerNotConfigured, pushHotLeadsToDialer } from "@/lib/outreach/push-to-dialer";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,91 +29,32 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
-  const endpoint = process.env.CALLTRACKER_INGEST_URL;
-  const apiKey = process.env.CALLTRACKER_API_KEY;
-  const campaignId = process.env.CALLTRACKER_CAMPAIGN_ID;
-
-  if (!endpoint || !apiKey || !campaignId) {
-    return NextResponse.json(
-      {
-        error:
-          "Falta configuración: CALLTRACKER_INGEST_URL, CALLTRACKER_API_KEY o CALLTRACKER_CAMPAIGN_ID",
-      },
-      { status: 503 }
-    );
-  }
-
   const body = await request.json().catch(() => ({}));
   const limit = Math.min(Number(body?.limit) || 50, MAX_BATCH);
-  const dryRun = body?.dryRun === true;
 
-  const reserved = await reserveHotLeadsForDialer({ limit, dryRun });
+  // El ensayo se queda aquí: sólo mira lo que saldría y no reserva nada, así
+  // que no necesita la mecánica de envío ni sus consecuencias.
+  if (body?.dryRun === true) {
+    const preview = await reserveHotLeadsForDialer({ limit, dryRun: true });
 
-  if (reserved.leads.length === 0) {
-    return NextResponse.json({
-      batchId: reserved.batchId,
-      reserved: 0,
-      message: "No hay leads calientes disponibles",
-    });
-  }
-
-  if (dryRun) {
     return NextResponse.json({
       dryRun: true,
-      wouldSend: reserved.leads.length,
-      sample: reserved.leads.slice(0, 3),
+      wouldSend: preview.leads.length,
+      sample: preview.leads.slice(0, 3),
     });
   }
 
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ campaignId, leads: reserved.leads }),
-      signal: AbortSignal.timeout(60_000),
-    });
+    const result = await pushHotLeadsToDialer(limit);
 
-    const payload = await response.json().catch(() => null);
-
-    if (!response.ok) {
-      // Devolver el lote a la cola de inmediato en vez de esperar las 48 h:
-      // un rechazo del marcador no debe congelar leads calientes dos días.
-      const released = await releaseBatch(reserved.batchId);
-
-      return NextResponse.json(
-        {
-          error: "El marcador rechazó el lote",
-          status: response.status,
-          detail: payload?.error?.message ?? null,
-          released,
-        },
-        { status: 502 }
-      );
+    // El envío informa de su propio fallo en vez de lanzarlo: los leads ya
+    // volvieron a la cola y quien llamó necesita saber cuántos, no un stack.
+    return NextResponse.json(result, { status: result.error ? 502 : 200 });
+  } catch (error) {
+    if (error instanceof DialerNotConfigured) {
+      return NextResponse.json({ error: error.message }, { status: 503 });
     }
 
-    // Marcados sólo después de que el marcador confirme: si se marcaran antes,
-    // un fallo dejaría leads como contactados sin que nadie los haya llamado.
-    const marked = await markBatchAccepted(reserved.batchId);
-
-    return NextResponse.json({
-      batchId: reserved.batchId,
-      sent: reserved.leads.length,
-      marked,
-      dialer: payload?.data ?? null,
-    });
-  } catch (error) {
-    const released = await releaseBatch(reserved.batchId);
-
-    return NextResponse.json(
-      {
-        error: "No se pudo contactar al marcador",
-        detail: error instanceof Error ? error.message : String(error),
-        released,
-      },
-      { status: 502 }
-    );
+    throw error;
   }
 }

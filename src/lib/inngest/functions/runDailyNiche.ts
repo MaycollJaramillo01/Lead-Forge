@@ -4,6 +4,7 @@ import { enqueueScrapeTask } from "@/lib/tasks/service";
 import { getDefaultWorkspaceId } from "@/lib/workspaces";
 import { inngest } from "../client";
 import { enqueueVolumeBatch } from "./runVolumeBatch";
+import { pushHotLeadsToDialer } from "@/lib/outreach/push-to-dialer";
 
 const MARKETS_PER_COUNTRY = Math.max(1, Number(process.env.DAILY_NICHE_MARKETS ?? "5"));
 const INDUSTRIES_PER_DAY = Math.max(1, Number(process.env.DAILY_NICHE_INDUSTRIES ?? "4"));
@@ -58,6 +59,9 @@ async function enqueueCountryNiche(country: DailyNicheCountry, at: Date) {
   return { country, industries: industries.map((i) => i.slug), markets: results };
 }
 
+/** Lo que un agente puede llamar en una jornada, con algo de holgura. */
+const DIALER_DAILY_LIMIT = 120;
+
 export const runDailyNiche = inngest.createFunction(
   { id: "run-daily-niche", name: "Run daily niche searches", retries: 2 },
   { cron: "0 0 * * *" },
@@ -69,6 +73,22 @@ export const runDailyNiche = inngest.createFunction(
     // cron y no como función propia: el plan de Inngest admite 5 funciones y
     // la validación es todo-o-nada. Ver runVolumeBatch.ts.
     const volume = await step.run("queue-volume-batch", () => enqueueVolumeBatch(at));
-    return { key: dailyNicheKey(at), searches: [us, gb], volume };
+
+    // El envío al marcador va aquí por el mismo motivo que la captura en
+    // volumen: el plan admite 5 funciones. A medianoche deja la cola lista
+    // para cuando el agente empieza su turno.
+    //
+    // Nunca tumba el cron: capturar leads es lo que no puede perderse, y un
+    // envío fallido se reintenta mañana con los mismos leads porque la reserva
+    // se libera sola.
+    const dialer = await step.run("push-hot-leads-to-dialer", async () => {
+      try {
+        return await pushHotLeadsToDialer(DIALER_DAILY_LIMIT);
+      } catch (error) {
+        return { skipped: error instanceof Error ? error.message : String(error) };
+      }
+    });
+
+    return { key: dailyNicheKey(at), searches: [us, gb], volume, dialer };
   },
 );
