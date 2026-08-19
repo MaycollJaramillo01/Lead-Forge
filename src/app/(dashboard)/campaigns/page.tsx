@@ -20,7 +20,7 @@ export default async function CampaignsPage() {
   const db = neon(process.env.DATABASE_URL!);
   const [tasks, leadMarketRows, taskMarketRows] = await Promise.all([
     db`
-      SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes
+      SELECT id, keyword, location, provider, status, leads_count, created_at, finished_at, notes, review_reason
       FROM scrape_tasks
       WHERE workspace_id = ${workspaceId}
       ORDER BY created_at DESC
@@ -125,7 +125,14 @@ export default async function CampaignsPage() {
                   {String(t.provider)}
                 </td>
                 <td className="px-6 py-3.5">
-                  <span className="badge-neutral"><span className={`h-1.5 w-1.5 rounded-full ${String(t.status) === "completed" ? "bg-success" : String(t.status) === "error" ? "bg-danger" : "bg-warning"}`} />{STATUS_LABEL[String(t.status)] ?? String(t.status)}</span>
+                  <span className="badge-neutral" title={t.review_reason ? String(t.review_reason) : undefined}><span className={`h-1.5 w-1.5 rounded-full ${String(t.status) === "completed" ? "bg-success" : String(t.status) === "error" ? "bg-danger" : "bg-warning"}`} />{STATUS_LABEL[String(t.status)] ?? String(t.status)}</span>
+                  {/* Sin el motivo a la vista, una búsqueda fallida y una plaza
+                      vacía se leen igual: ambas como "no sirvió". */}
+                  {t.review_reason ? (
+                    <p className="mt-1 max-w-xs truncate text-xs text-danger" title={String(t.review_reason)}>
+                      {String(t.review_reason)}
+                    </p>
+                  ) : null}
                 </td>
                 <td className="px-6 py-3.5 font-mono tabular-nums">
                   <Link href={`/leads?task=${t.id}`} className="font-semibold text-primary hover:underline underline-offset-2">
