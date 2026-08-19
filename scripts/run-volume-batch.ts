@@ -68,7 +68,12 @@ async function main() {
   // (docs/overpass-self-hosting.md), which removes the ceiling entirely.
   const concurrency = numberArg("concurrency", 6, 1, 8);
   // Rotate the window by day so consecutive daily runs hit fresh combos.
-  const offset = numberArg("offset", volumeDayNumber(), 0, 10_000);
+  // El tope era 10.000 y el número de día UTC ya va por ~20.684: el clamp
+  // dejaba el offset clavado en 10.000 para siempre, así que el script
+  // reencolaba SIEMPRE las mismas 80 combinaciones y la ventana de dedupe de
+  // 30 días las devolvía en cero. El cron nunca tuvo el problema porque pasa
+  // volumeDayNumber() sin clampear.
+  const offset = numberArg("offset", volumeDayNumber(), 0, 1_000_000);
   const onlySlug = stringArg("workspace");
 
   const workspaces = (await listWorkspaces()).filter((workspace) =>
