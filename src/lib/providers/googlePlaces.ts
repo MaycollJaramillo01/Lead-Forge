@@ -210,12 +210,19 @@ async function searchText(
  * Live-only Places lookup. Callers must not persist or export the returned
  * Google Maps content. Place IDs may be stored separately under Google's terms.
  */
-export const googlePlacesProvider: DiscoveryProvider = {
-  name: "google_places",
-  async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
+/**
+ * `maxQueries` acota cuántas consultas se gastan en esta búsqueda. Existe
+ * porque el cupo gratuito son 1.000 llamadas/mes: usada como refuerzo de los
+ * rubros que OSM no cubre, una sola consulta por tarea rinde el triple de
+ * tareas cubiertas que las tres consultas bilingües del modo exploración.
+ */
+export async function discoverPlaces(
+  p: DiscoveryParams,
+  maxQueries?: number,
+): Promise<NormalizedLead[]> {
     if (!googlePlacesEnabled()) return [];
 
-    const requested = Number(process.env.GOOGLE_PLACES_MAX_QUERIES ?? "3");
+    const requested = maxQueries ?? Number(process.env.GOOGLE_PLACES_MAX_QUERIES ?? "3");
     const queryLimit = Number.isFinite(requested)
       ? Math.min(3, Math.max(1, Math.floor(requested)))
       : 3;
@@ -234,5 +241,9 @@ export const googlePlacesProvider: DiscoveryProvider = {
       const bOpportunity = Number(!b.website) + Number(Boolean(b.phone));
       return bOpportunity - aOpportunity || a.business_name.localeCompare(b.business_name);
     });
-  },
+}
+
+export const googlePlacesProvider: DiscoveryProvider = {
+  name: "google_places",
+  discover: (p: DiscoveryParams) => discoverPlaces(p),
 };

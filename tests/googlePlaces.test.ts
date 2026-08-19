@@ -9,6 +9,7 @@ vi.mock("@/lib/usage/log", () => ({
 import {
   buildLatinoQueries,
   buildUkQueries,
+  discoverPlaces,
   googlePlacesProvider,
   parseGooglePlace,
 } from "@/lib/providers/googlePlaces";
@@ -98,5 +99,24 @@ describe("Google Places live search", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(results).toHaveLength(1);
     expect(results[0].source_id).toBe("same-place");
+  });
+
+  /**
+   * El cupo gratuito son 1.000 llamadas/mes. Usado como refuerzo de los rubros
+   * que OSM no cubre, una sola consulta por tarea cubre el triple de tareas
+   * que las tres consultas bilingües del modo exploración.
+   */
+  it("gasta una sola consulta cuando se lo llama como refuerzo", async () => {
+    process.env.GOOGLE_PLACES_MAX_QUERIES = "3";
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ places: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await discoverPlaces({ industry: "roofing", city: "Dallas", state: "TX" }, 1);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

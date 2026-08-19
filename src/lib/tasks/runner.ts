@@ -12,6 +12,7 @@ import {
 import { businessFeedProvider } from "@/lib/providers/businessFeed";
 import { chamberDirectoryProvider } from "@/lib/providers/chamberDirectory";
 import { geoapifyProvider, geocodeCity, geocodeZip } from "@/lib/providers/geoapify";
+import { discoverPlaces, googlePlacesEnabled } from "@/lib/providers/googlePlaces";
 import { licenseRegistryProvider } from "@/lib/providers/licenseRegistry";
 import { overpassProvider } from "@/lib/providers/overpass";
 import { structuredDataProvider } from "@/lib/providers/structuredData";
@@ -166,6 +167,27 @@ export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
   );
 }
 
+/**
+ * Rubros donde OpenStreetMap no tiene el dato en EE. UU.: los oficios se
+ * etiquetan con craft=* y esa práctica es europea, no norteamericana. Medido
+ * contra producción (90 días): painting 0,3 leads/tarea, roofing 1,1,
+ * plumbing 1,5 — contra restaurants 281 y beauty 68.
+ */
+const OSM_BLIND_INDUSTRIES = new Set([
+  "roofing", "hvac", "plumbing", "painting", "flooring", "remodeling",
+  "landscaping", "contractors", "cleaning", "junk_car_removal",
+  "moving_hauling", "tax_prep", "money_services",
+]);
+
+/** Debajo de esto la tarea se considera vacía y vale gastar una consulta. */
+const PLACES_TOPUP_THRESHOLD = Math.max(
+  0,
+  Number(process.env.GOOGLE_PLACES_TOPUP_THRESHOLD ?? "15"),
+);
+
+/** 30/día × 30 días = las 900 de BUDGET_GOOGLE_PLACES_MONTHLY, repartidas. */
+const PLACES_DAILY_CAP = 30;
+
 async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   const params: DiscoveryParams = {
     industry: input.industry,
@@ -214,7 +236,7 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
     businessFeedProvider.discover(params),
   );
   const settled = await Promise.allSettled(requests);
-  const successful = settled
+  const successful: NormalizedLead[] = settled
     .filter((result): result is PromiseFulfilledResult<NormalizedLead[]> => result.status === "fulfilled")
     .flatMap((result) => result.value);
   // Un fallo parcial cerraba la tarea en 'completed' con menos leads y sin
@@ -236,6 +258,32 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   if (!successful.length && failures.length === settled.length) {
     throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
   }
+
+  // Refuerzo con Google Places SOLO donde OSM es ciego. Medido: craft=roofer
+  // tiene 5.944 objetos en todo el planeta, así que en EE. UU. los oficios no
+  // están mapeados y la tarea cierra en ~0 por más que se afine la consulta.
+  // No se dispara en los rubros densos (restaurants rinde 281 leads/tarea por
+  // OSM): el cupo son 1.000 llamadas/mes y gastarlo ahí lo agota en un día
+  // dejando a los oficios sin nada. Una sola consulta por tarea, con tope
+  // diario propio para que las 900 del mes se repartan y no se quemen juntas.
+  if (
+    googlePlacesEnabled() &&
+    OSM_BLIND_INDUSTRIES.has(input.industry) &&
+    successful.length < PLACES_TOPUP_THRESHOLD &&
+    (await withinDailyBudget("google_places", "BUDGET_GOOGLE_PLACES_DAILY", PLACES_DAILY_CAP))
+  ) {
+    try {
+      successful.push(...(await discoverPlaces(params, 1)));
+    } catch (error) {
+      // El refuerzo es aditivo: que Places falle o se quede sin cupo no puede
+      // tumbar una tarea que ya trajo lo suyo por las demás fuentes.
+      console.warn("[discover] refuerzo Places no disponible", {
+        industry: input.industry,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   return successful;
 }
 

@@ -47,8 +47,17 @@ export async function logUsage(args: LogArgs): Promise<void> {
   }
 }
 
-export async function withinDailyBudget(provider: string, envKey: string): Promise<boolean> {
-  const cap = Number(process.env[envKey] ?? "0");
+/**
+ * `defaultCap` es el tope que rige cuando la variable de entorno no está
+ * puesta. Sin él, un proveedor de pago sin variable configurada queda SIN
+ * tope diario y se come la cuota mensual entera el primer día.
+ */
+export async function withinDailyBudget(
+  provider: string,
+  envKey: string,
+  defaultCap = 0,
+): Promise<boolean> {
+  const cap = Number(process.env[envKey] ?? "") || defaultCap;
   if (!cap) return true;
   const sql = getSql();
   const rows = await sql`
