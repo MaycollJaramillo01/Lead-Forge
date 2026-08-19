@@ -17,6 +17,9 @@ const GROWTHZONE_SELECTORS = {
 } as const;
 
 const RENO_BASE = "https://renosparkschamberofcommerce.growthzoneapp.com/member-directory/Search/";
+/** Ojo: esta instancia usa /memberdirectory/ (sin guion), no /member-directory/. */
+const SAN_ANTONIO_BASE =
+  "https://sanantoniochamberofcommercejanuary182023.growthzoneapp.com/memberdirectory/Search/";
 
 /**
  * Reno-Sparks Chamber of Commerce (NV), one category URL per LeadForge
@@ -34,6 +37,24 @@ const DEFAULT_CHAMBER_SOURCES: DirectorySource[] = [
   { id: "reno-sparks-painting", listUrl: `${RENO_BASE}contractor-painting-684760`, city: "Reno", state: "NV" },
   { id: "reno-sparks-landscaping", listUrl: `${RENO_BASE}landscaping-maintenance-installation-684884`, city: "Reno", state: "NV" },
   { id: "reno-sparks-cleaning", listUrl: `${RENO_BASE}commercial-cleaning-684749`, city: "Reno", state: "NV" },
+  // Greater San Antonio Chamber — verificado en vivo el 2026-08-18 con los
+  // mismos selectores de Reno: 13 categorías, 59 fichas, 56 con teléfono.
+  // Importa porque San Antonio es plaza de volumen y estos SON los oficios
+  // que OSM no tiene: roofing 12 fichas, plumbing 12, contractors 22, todas
+  // con teléfono. Un miembro de cámara además es un negocio activo y local.
+  { id: "sa-roofing", listUrl: `${SAN_ANTONIO_BASE}contractors-roofing-481105`, city: "San Antonio", state: "TX" },
+  { id: "sa-roofing-remodeling", listUrl: `${SAN_ANTONIO_BASE}contractors-roofing-remodeling-481106`, city: "San Antonio", state: "TX" },
+  { id: "sa-plumbing", listUrl: `${SAN_ANTONIO_BASE}contractors-plumbing-481103`, city: "San Antonio", state: "TX" },
+  { id: "sa-plumbers", listUrl: `${SAN_ANTONIO_BASE}plumbers-481674`, city: "San Antonio", state: "TX" },
+  { id: "sa-hvac", listUrl: `${SAN_ANTONIO_BASE}contractors-heating-air-conditioning-481095`, city: "San Antonio", state: "TX" },
+  { id: "sa-hvac-alt", listUrl: `${SAN_ANTONIO_BASE}air-conditioning-heating-480882`, city: "San Antonio", state: "TX" },
+  { id: "sa-painting", listUrl: `${SAN_ANTONIO_BASE}contractors-painting-481101`, city: "San Antonio", state: "TX" },
+  { id: "sa-painting-alt", listUrl: `${SAN_ANTONIO_BASE}painting-contractor-481608`, city: "San Antonio", state: "TX" },
+  { id: "sa-landscaping", listUrl: `${SAN_ANTONIO_BASE}landscape-contractors-481456`, city: "San Antonio", state: "TX" },
+  { id: "sa-landscaping-maint", listUrl: `${SAN_ANTONIO_BASE}landscape-maintenance-481457`, city: "San Antonio", state: "TX" },
+  { id: "sa-cleaning", listUrl: `${SAN_ANTONIO_BASE}cleaning-services-commercial-481022`, city: "San Antonio", state: "TX" },
+  { id: "sa-contractors", listUrl: `${SAN_ANTONIO_BASE}contractors-general-481094`, city: "San Antonio", state: "TX" },
+  { id: "sa-builders", listUrl: `${SAN_ANTONIO_BASE}commercial-builders-481040`, city: "San Antonio", state: "TX" },
 ].map((source) => ({ ...source, ...GROWTHZONE_SELECTORS, country: "US" as const }));
 
 /**

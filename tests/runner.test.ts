@@ -3,6 +3,7 @@ import {
   dedupeAndRankLeads,
   filterLeadsForPersistence,
   prepareLead,
+  shouldFailDiscovery,
 } from "@/lib/tasks/runner";
 import type { AuditResult } from "@/lib/audit";
 import type { NormalizedLead } from "@/lib/providers/types";
@@ -95,5 +96,22 @@ describe("task runner lead preparation", () => {
     const noPhone = prepareLead(lead({ source_id: "node/2", phone: "" }));
     expect(filterLeadsForPersistence([noPhone, contactable], true)).toEqual([contactable]);
     expect(filterLeadsForPersistence([noPhone, contactable], false)).toHaveLength(2);
+  });
+});
+
+describe("shouldFailDiscovery", () => {
+  // Un 429 de Overpass cerraba la tarea en 'completed' con 0 leads, idéntica a
+  // una plaza sin negocios: nadie la reintentaba.
+  it("marca error cuando no hubo leads y alguna fuente se cayó", () => {
+    expect(shouldFailDiscovery(0, 1)).toBe(true);
+  });
+
+  it("no marca error en un mercado realmente vacío", () => {
+    expect(shouldFailDiscovery(0, 0)).toBe(false);
+  });
+
+  // Un fallo parcial con resultados sigue siendo una captura válida.
+  it("no marca error si algo se trajo, aunque una fuente fallara", () => {
+    expect(shouldFailDiscovery(12, 1)).toBe(false);
   });
 });

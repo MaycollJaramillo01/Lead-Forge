@@ -188,6 +188,19 @@ const PLACES_TOPUP_THRESHOLD = Math.max(
 /** 30/día × 30 días = las 900 de BUDGET_GOOGLE_PLACES_MONTHLY, repartidas. */
 const PLACES_DAILY_CAP = 30;
 
+/**
+ * Cero leads CON alguna fuente caída no es un mercado vacío: es una fuente que
+ * no respondió. Antes la tarea solo estallaba si fallaban TODAS, pero los
+ * scrapers sin fuentes configuradas "tienen éxito" devolviendo [], así que un
+ * 429 de Overpass —la única fuente productiva en la mayoría de las plazas—
+ * cerraba la tarea en 'completed' con 0 leads: idéntica a una plaza sin
+ * negocios. Nadie la reintentaba y ensuciaba las métricas de mercado. Como
+ * error entra en los reintentos de Inngest y en reconcileStuckTasks.
+ */
+export function shouldFailDiscovery(found: number, failed: number): boolean {
+  return found === 0 && failed > 0;
+}
+
 async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
   const params: DiscoveryParams = {
     industry: input.industry,
@@ -255,7 +268,9 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
       ),
     });
   }
-  if (!successful.length && failures.length === settled.length) {
+  // Ver shouldFailDiscovery: cero leads CON una fuente caída no es un mercado
+  // vacío, es una fuente que no respondió.
+  if (shouldFailDiscovery(successful.length, failures.length)) {
     throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
   }
 
