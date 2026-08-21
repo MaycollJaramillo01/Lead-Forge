@@ -41,7 +41,7 @@ export function WorkspaceSwitcher({
   if (workspaces.length < 2) {
     return (
       <div className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2.5">
-        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">Subcuenta</p>
+        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">Cliente activo</p>
         <p className="mt-1 truncate text-sm font-medium text-ink-foreground">
           {active?.name ?? "Sin asignar"}
         </p>
@@ -75,7 +75,7 @@ export function WorkspaceSwitcher({
       >
         <span className="min-w-0 flex-1">
           <span className="block text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">
-            Subcuenta
+            Cliente activo
           </span>
           <span className="mt-1 block truncate text-sm font-medium text-ink-foreground">
             {pending ? "Cambiando…" : active?.name ?? "Elegir"}

@@ -4,6 +4,7 @@ import { neon } from "@neondatabase/serverless";
 import { getWorkspaceId } from "@/lib/security/session";
 import { rankMarketRecommendations } from "@/lib/markets/recommendations";
 import { CampaignWorkspace } from "./campaign-workspace";
+import { WorkflowProgress } from "@/components/workflow-progress";
 
 export const dynamic = "force-dynamic";
 
@@ -78,20 +79,22 @@ export default async function CampaignsPage() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Descubrimiento</p>
-          <h1 className="page-title mt-2 max-w-3xl">Encuentra el próximo mercado antes de prospectarlo.</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Elige un flujo, define la ubicación y revisa el resultado desde una sola mesa de trabajo.</p>
+          <p className="eyebrow">Paso 1 · Descubrir</p>
+          <h1 className="page-title mt-2 max-w-3xl">Encuentra negocios con una búsqueda guiada.</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Elige país, método y ubicación. Cuando termine, abre los resultados para priorizarlos.</p>
         </div>
         <div className="badge-neutral">
           <span className="h-1.5 w-1.5 rounded-full bg-primary" /> {tasks.filter((task) => ["queued", "running"].includes(String(task.status))).length} tareas activas
         </div>
       </header>
 
+      <WorkflowProgress current="discover" />
+
       <CampaignWorkspace marketRecommendations={recommendations} />
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
-          <div><h2 className="section-title">Historial de búsquedas</h2><p className="mt-1 text-sm text-muted-foreground">Últimas 100 ejecuciones, con acceso directo a sus resultados.</p></div>
+          <div><h2 className="section-title">Búsquedas recientes</h2><p className="mt-1 text-sm text-muted-foreground">Revisa el estado y abre los leads encontrados sin perder el contexto.</p></div>
           <span className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{tasks.length.toString().padStart(2, "0")} registros</span>
         </div>
         <div className="overflow-x-auto">

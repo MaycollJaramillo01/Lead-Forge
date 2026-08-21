@@ -6,6 +6,7 @@ import { LeadListClient, type LeadListItem } from "./lead-list-client";
 import { getWorkspaceId } from "@/lib/security/session";
 import type { LeadPriority } from "@/lib/lead-enrichment";
 import { LEAD_LANGUAGE_SELECT_SQL, SPANISH_LANGUAGE_SIGNAL_SQL, leadLanguageConditionSql, type LeadLanguageFilter } from "@/lib/leads/language";
+import { WorkflowProgress } from "@/components/workflow-progress";
 
 export const dynamic = "force-dynamic";
 
@@ -189,10 +190,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-primary/10 blur-3xl" aria-hidden="true" />
         <div className="relative flex flex-wrap items-end justify-between gap-5">
           <div>
-          <p className="eyebrow">Inteligencia de oportunidades</p>
-          <h1 className="page-title mt-2 text-balance">Encuentra la oportunidad correcta, más rápido.</h1>
+          <p className="eyebrow">Paso 2 · Priorizar</p>
+          <h1 className="page-title mt-2 text-balance">Encuentra los leads que vale la pena contactar.</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Filtra por idioma y señales digitales, compara prioridades y prepara tu siguiente contacto desde una sola vista.
+            Filtra por idioma y señales digitales, compara prioridades y abre el detalle antes de activar una campaña.
           </p>
           </div>
           <a href={`/api/leads/export?${exportParams}`} className="btn-secondary shrink-0">
@@ -200,6 +201,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           </a>
         </div>
       </header>
+
+      <WorkflowProgress current="prioritize" />
 
       <section className="grid gap-4 rounded-2xl border border-border bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-4" aria-labelledby="language-filter-title">
         <div className="flex items-start gap-3 px-1">

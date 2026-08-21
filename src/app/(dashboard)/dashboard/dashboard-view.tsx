@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, Clock3, Mail, Phone, Plus } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock3, Mail, Phone, Plus, Search, Send, UsersRound } from "lucide-react";
 import type { OutreachReadiness } from "@/lib/outreach/readiness";
 import { type CountryStat } from "./country-map";
 import { CityMap, type City } from "./city-map";
@@ -238,8 +238,8 @@ export function DashboardView({ totals, goal, yesterday, cities, niches, days, t
       {/* Encabezado */}
       <header className="flex flex-wrap items-end justify-between gap-4 animate-reveal-up">
         <div>
-          <p className="eyebrow">Centro de operaciones</p>
-          <h1 className="page-title mt-2">El campo, en una sola vista.</h1>
+          <p className="eyebrow">Inicio</p>
+          <h1 className="page-title mt-2">Qué necesita atención hoy.</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" })} · {number.format(totals.total)} leads en la base de datos.
           </p>
@@ -262,6 +262,51 @@ export function DashboardView({ totals, goal, yesterday, cities, niches, days, t
           </p>
         </div>
       ) : null}
+
+      {/* El flujo principal se mantiene visible antes de las métricas: una
+          persona nueva entiende qué hacer sin interpretar todo el dashboard. */}
+      <section className="grid gap-3 sm:grid-cols-3" aria-label="Flujo principal">
+        {[
+          {
+            step: "01",
+            label: "Descubrir",
+            description: "Busca negocios por país, mercado o nicho.",
+            status: totals.running > 0 ? `${number.format(totals.running)} en progreso` : "Crear búsqueda",
+            href: "/campaigns",
+            icon: Search,
+          },
+          {
+            step: "02",
+            label: "Priorizar",
+            description: "Filtra la base y elige las mejores oportunidades.",
+            status: `${number.format(totals.total)} leads disponibles`,
+            href: "/leads",
+            icon: UsersRound,
+          },
+          {
+            step: "03",
+            label: "Activar",
+            description: "Completa contactos y prepara la campaña.",
+            status: `${number.format(callReady + emailReady)} contactos listos`,
+            href: "/exports",
+            icon: Send,
+          },
+        ].map((action) => (
+          <Link key={action.step} href={action.href} className="card group flex min-h-40 flex-col p-5 transition-all duration-fast hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md">
+            <div className="flex items-start justify-between gap-3">
+              <span className="font-mono text-2xs font-semibold text-primary">{action.step}</span>
+              <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
+                <action.icon className="h-4 w-4" strokeWidth={1.8} />
+              </span>
+            </div>
+            <h2 className="mt-3 font-display text-lg tracking-[-0.02em]">{action.label}</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">{action.description}</p>
+            <span className="mt-auto inline-flex items-center gap-1.5 pt-4 text-xs font-semibold text-primary">
+              {action.status}<ArrowRight className="h-3.5 w-3.5 transition-transform duration-medium group-hover:translate-x-0.5" strokeWidth={1.8} />
+            </span>
+          </Link>
+        ))}
+      </section>
 
       {/* Franja de KPI */}
       <section className="card grid animate-reveal-up divide-y divide-border sm:grid-cols-2 sm:divide-x xl:grid-cols-4">

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Check, Download, Mail, Phone, ShieldCheck } from "lucide-react";
+import { Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { getOutreachReadiness } from "@/lib/outreach/readiness";
 import { getWorkspaceId } from "@/lib/security/session";
 import { getWorkspaceName } from "@/lib/workspaces";
@@ -9,6 +9,7 @@ import { LaneReadinessPanel } from "./lane-readiness";
 import { SmartleadExportButton } from "./smartlead-export-button";
 import { CampaignExportButton } from "./campaign-export-button";
 import { WorkspaceEnrichButton } from "./workspace-enrich-button";
+import { WorkflowProgress } from "@/components/workflow-progress";
 
 export const dynamic = "force-dynamic";
 
@@ -53,51 +54,70 @@ export default async function ExportsPage() {
   return (
     <div className="space-y-5">
       <header>
-        <p className="eyebrow">Salida de campaña</p>
-        <h1 className="page-title mt-2 max-w-3xl">Un prospecto, un canal coordinado.</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Los exports de campaña reservan cada lead en su canal preferido. Un registro con email y teléfono no puede descargarse después para el otro canal sin liberar primero su batch.</p>
+        <p className="eyebrow">Paso 3 · Activar</p>
+        <h1 className="page-title mt-2 max-w-3xl">Convierte leads priorizados en una campaña lista.</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Primero revisa qué contactos están listos, completa los datos que faltan y luego elige entre enviar o descargar.</p>
       </header>
+
+      <WorkflowProgress current="activate" />
 
       <LaneReadinessPanel readiness={readiness} />
 
-      <section className="card p-5 sm:p-6">
-        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Subcuenta activa</p>
-        <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Enriquecer {workspaceName ?? "esta subcuenta"}.</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">Corre el batch solo para la subcuenta actual. Útil cuando necesitas leads listos para una campaña concreta sin gastar presupuesto en el resto de la agencia.</p>
-        <div className="mt-5 flex flex-wrap items-start gap-5">
-          <WorkspaceEnrichButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
+      <section className="card-ink overflow-hidden">
+        <div className="border-b border-white/[0.08] px-5 py-5 sm:px-6">
+          <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Preparación</p>
+          <h2 className="mt-2 font-display text-xl tracking-[-0.02em]">Completa los emails que faltan</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-ink-muted">Elige si quieres concentrar el presupuesto en el cliente activo o repartirlo entre toda la agencia.</p>
         </div>
-      </section>
-
-      <section className="card-ink p-6 sm:p-7">
-        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Email en lote</p>
-        <h2 className="mt-3 font-display text-2xl tracking-[-0.025em]">Primero encuentra; después verifica.</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-ink-muted">El batch recorre todas las subcuentas repartiendo el lote según la cuota de Hunter de cada una, toma los scores más altos sin email, prioriza decision-makers y deja MX-only separado de mailbox-verified. Si una subcuenta agota su cuota o recibe 429/timeout, libera su resto como pendiente reintentable sin frenar a las demás.</p>
-        <div className="mt-5 flex flex-wrap items-start gap-5">
-          <EmailBatchButton workspaceName={workspaceName ?? "esta subcuenta"} pending={enrichable} />
-          <p className="flex items-center gap-2 text-xs text-muted-foreground"><Check className="h-4 w-4 text-accent" /> Límite máximo por ejecución: 500</p>
-        </div>
-      </section>
-
-      <SmartleadExportButton />
-
-      <section className="grid gap-4 xl:grid-cols-3">
-        {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (
-          <article key={title} className="card flex flex-col p-5 sm:p-6">
-            <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
-              <Icon className="h-5 w-5" strokeWidth={1.7} />
-            </span>
-            <h2 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h2>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
-            {reserves ? (
-              <CampaignExportButton href={href} label={label} />
-            ) : (
-              <Link href={href} className="btn-primary mt-6 self-start">
-                <Download className="h-4 w-4" /> {label}
-              </Link>
-            )}
+        <div className="grid divide-y divide-white/[0.08] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          <article className="p-5 sm:p-6">
+            <p className="text-2xs font-semibold uppercase tracking-[0.12em] text-ink-muted">Opción A · cliente activo</p>
+            <h3 className="mt-2 text-base font-semibold text-ink-foreground">Solo {workspaceName ?? "este cliente"}</h3>
+            <p className="mt-2 text-sm leading-6 text-ink-muted">Úsalo cuando una campaña concreta necesita contactos listos primero.</p>
+            <div className="mt-5"><WorkspaceEnrichButton workspaceName={workspaceName ?? "este cliente"} pending={enrichable} /></div>
           </article>
-        ))}
+          <article className="p-5 sm:p-6">
+            <p className="text-2xs font-semibold uppercase tracking-[0.12em] text-ink-muted">Opción B · toda la agencia</p>
+            <h3 className="mt-2 text-base font-semibold text-ink-foreground">Repartir por cuota</h3>
+            <p className="mt-2 text-sm leading-6 text-ink-muted">Distribuye el lote entre clientes según su cuota de Hunter. Máximo 500 por ejecución.</p>
+            <div className="mt-5"><EmailBatchButton workspaceName={workspaceName ?? "este cliente"} pending={enrichable} /></div>
+          </article>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <p className="eyebrow">Enviar</p>
+          <h2 className="section-title mt-2">Crea o sincroniza una campaña</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Usa Smartlead cuando quieras pasar de la preparación al envío sin descargar archivos.</p>
+        </div>
+        <SmartleadExportButton />
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <p className="eyebrow">Descargar</p>
+          <h2 className="section-title mt-2">O prepara un archivo para otra herramienta</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Cada opción explica qué valida y si reserva los leads para evitar contactos duplicados.</p>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-3">
+          {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (
+            <article key={title} className="card flex flex-col p-5 transition-all duration-fast hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md sm:p-6">
+              <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
+                <Icon className="h-5 w-5" strokeWidth={1.7} />
+              </span>
+              <h3 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h3>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
+              {reserves ? (
+                <CampaignExportButton href={href} label={label} />
+              ) : (
+                <Link href={href} className="btn-primary mt-6 self-start">
+                  <Download className="h-4 w-4" /> {label}
+                </Link>
+              )}
+            </article>
+          ))}
+        </div>
       </section>
 
       <section className="card flex flex-wrap items-center justify-between gap-4 p-5">
