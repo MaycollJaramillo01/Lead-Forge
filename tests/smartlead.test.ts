@@ -99,7 +99,7 @@ describe("pushLeadsToSmartlead", () => {
         website: "https://acme.example",
         location: "Plano, TX, 75093",
         linkedin_profile: "https://linkedin.com/company/acme-roofing",
-        custom_fields: { "Pain score": 82, "Recommended service": "email" },
+        custom_fields: { "Pain score": 82, "Recommended service": "email", "Pain signal": "" },
       },
     ]);
 
@@ -108,6 +108,26 @@ describe("pushLeadsToSmartlead", () => {
       expect(result.status).toBe(200);
       expect(result.processedIds).toEqual(["1"]);
     }
+  });
+
+  it("includes Pain signal in custom_fields when provided", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ ok: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await pushLeadsToSmartlead({
+      campaignId: "3742871",
+      leads: [{ ...baseLead, painSignal: "Web lenta (42/100)" }],
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string);
+    expect(body.lead_list[0].custom_fields).toEqual({
+      "Pain score": 82,
+      "Recommended service": "email",
+      "Pain signal": "Web lenta (42/100)",
+    });
   });
 
   it("falls back to website, then Unknown, when company_name is missing", async () => {

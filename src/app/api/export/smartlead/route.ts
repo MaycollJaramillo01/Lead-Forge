@@ -8,6 +8,11 @@ import {
   SMARTLEAD_MAX_BATCH_SIZE,
   SmartleadQueueCapacityError,
 } from "@/lib/smartlead-runs";
+import {
+  getSegment,
+  normalizeCampaignName,
+  SMARTLEAD_SEGMENT_IDS,
+} from "@/lib/smartlead-segments";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { recordSecurityEvent } from "@/lib/security/audit-log";
 import { isAdminSession, requireApprovedSession } from "@/lib/security/session";
@@ -17,6 +22,7 @@ export const dynamic = "force-dynamic";
 const requestSchema = z.object({
   campaignId: z.string().trim().min(1, "campaignId is required"),
   campaignName: z.string().trim().max(160).optional(),
+  segmentId: z.enum(SMARTLEAD_SEGMENT_IDS),
   limit: z.coerce.number().int().min(1).max(SMARTLEAD_MAX_BATCH_SIZE).default(200),
 });
 
@@ -50,11 +56,31 @@ export async function POST(request: Request) {
     );
   }
 
+  const segment = getSegment(parsed.data.segmentId);
+  if (!segment) {
+    return NextResponse.json({ error: "Unknown segmentId" }, { status: 400 });
+  }
+
+  const campaignName = parsed.data.campaignName?.trim() ?? "";
+  if (
+    !campaignName
+    || normalizeCampaignName(campaignName) !== normalizeCampaignName(segment.expectedCampaignName)
+  ) {
+    return NextResponse.json(
+      {
+        error: `La campaña debe llamarse exactamente «${segment.expectedCampaignName}» para el segmento seleccionado.`,
+        expectedCampaignName: segment.expectedCampaignName,
+        segmentId: segment.id,
+      },
+      { status: 400 },
+    );
+  }
+
   let queuedRun: Awaited<ReturnType<typeof createSmartleadSyncRun>>;
   try {
     queuedRun = await createSmartleadSyncRun({
       campaignId: parsed.data.campaignId,
-      campaignName: parsed.data.campaignName,
+      campaignName,
       requestedBy: session.user!.id!,
       workspaceId,
       requestedCount: parsed.data.limit,
@@ -78,6 +104,7 @@ export async function POST(request: Request) {
         campaignId: parsed.data.campaignId,
         workspaceId,
         limit: parsed.data.limit,
+        segmentId: parsed.data.segmentId,
         requestedBy: session.user?.id,
       },
     });
@@ -103,7 +130,8 @@ export async function POST(request: Request) {
       targetId: parsed.data.campaignId,
       metadata: {
         runId: queuedRun.run.id,
-        campaignName: parsed.data.campaignName,
+        campaignName,
+        segmentId: parsed.data.segmentId,
         limit: parsed.data.limit,
         eventIds: result.ids,
       },
@@ -119,6 +147,7 @@ export async function POST(request: Request) {
     {
       accepted: true,
       campaignId: parsed.data.campaignId,
+      segmentId: parsed.data.segmentId,
       limit: parsed.data.limit,
       runId: queuedRun.run.id,
       eventIds: result.ids,

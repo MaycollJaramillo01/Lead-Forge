@@ -87,13 +87,19 @@ describe("POST /api/export/smartlead", () => {
   });
 
   it("queues a smartlead/sync.requested event and responds 202 immediately", async () => {
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
     const body = await response.json();
 
     expect(response.status).toBe(202);
     expect(body).toMatchObject({
       accepted: true,
       campaignId: "3742871",
+      segmentId: "us-sin-sitio-web-en",
       limit: 200,
       runId: "run-1",
       eventIds: ["evt_123"],
@@ -107,6 +113,7 @@ describe("POST /api/export/smartlead", () => {
         campaignId: "3742871",
         workspaceId: WS,
         limit: 200,
+        segmentId: "us-sin-sitio-web-en",
         requestedBy: "user-1",
       },
     });
@@ -116,23 +123,62 @@ describe("POST /api/export/smartlead", () => {
   it("rejects unauthenticated requests without queuing anything", async () => {
     auth.mockResolvedValueOnce(null);
 
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
 
     expect(response.status).toBe(401);
     expect(send).not.toHaveBeenCalled();
   });
 
   it("rejects a request without a campaignId", async () => {
-    const response = await POST(postRequest({ limit: 200 }));
+    const response = await POST(postRequest({
+      limit: 200,
+      segmentId: "us-sin-sitio-web-en",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+    }));
 
     expect(response.status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("rejects a request without a segmentId", async () => {
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      limit: 200,
+    }));
+
+    expect(response.status).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("rejects when campaignName does not match the segment", async () => {
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "Wrong campaign",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.expectedCampaignName).toBe("US · Sin sitio web · EN · Batch 1");
     expect(send).not.toHaveBeenCalled();
   });
 
   it("returns 429 once the per-user rate limit is exceeded", async () => {
     rateLimit.mockResolvedValueOnce({ allowed: false, count: 3 });
 
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
     const body = await response.json();
 
     expect(response.status).toBe(429);
@@ -141,13 +187,17 @@ describe("POST /api/export/smartlead", () => {
   });
 
   it("defaults the batch limit to 200 when omitted", async () => {
-    const response = await POST(postRequest({ campaignId: "3742871" }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+    }));
     const body = await response.json();
 
     expect(response.status).toBe(202);
     expect(body.limit).toBe(200);
     expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ limit: 200 }) }),
+      expect.objectContaining({ data: expect.objectContaining({ limit: 200, segmentId: "us-sin-sitio-web-en" }) }),
     );
   });
 
@@ -156,7 +206,12 @@ describe("POST /api/export/smartlead", () => {
       new SmartleadQueueCapacityError(queue),
     );
 
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
     const body = await response.json();
 
     expect(response.status).toBe(409);
@@ -167,7 +222,12 @@ describe("POST /api/export/smartlead", () => {
   it("marks the run failed when Inngest cannot accept the event", async () => {
     send.mockRejectedValueOnce(new Error("Inngest unavailable"));
 
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
 
     expect(response.status).toBe(502);
     expect(failSmartleadRun).toHaveBeenCalledWith("run-1", "Inngest unavailable");
@@ -176,7 +236,12 @@ describe("POST /api/export/smartlead", () => {
   it("keeps the accepted response when optional event metadata cannot be stored", async () => {
     attachSmartleadEvent.mockRejectedValueOnce(new Error("database timeout"));
 
-    const response = await POST(postRequest({ campaignId: "3742871", limit: 200 }));
+    const response = await POST(postRequest({
+      campaignId: "3742871",
+      campaignName: "US · Sin sitio web · EN · Batch 1",
+      segmentId: "us-sin-sitio-web-en",
+      limit: 200,
+    }));
 
     expect(response.status).toBe(202);
     expect(failSmartleadRun).not.toHaveBeenCalled();

@@ -87,6 +87,20 @@ interface CampaignsResponse {
   error?: string;
 }
 
+interface SmartleadSegmentOption {
+  id: string;
+  label: string;
+  language: "en" | "es";
+  expectedCampaignName: string;
+  painPatterns: string[];
+  pendingCount: number;
+}
+
+interface SegmentsResponse {
+  segments?: SmartleadSegmentOption[];
+  error?: string;
+}
+
 const BATCH_PRESETS = [25, 50, 100, 200, 400];
 const NUMBER_FORMATTER = new Intl.NumberFormat("es");
 const DATE_FORMATTER = new Intl.DateTimeFormat("es", {
@@ -113,6 +127,20 @@ function formatNumber(value: number) {
 
 function formatDate(value: string) {
   return DATE_FORMATTER.format(new Date(value));
+}
+
+function normalizeCampaignName(name: string) {
+  return name.trim().toLowerCase();
+}
+
+function findCampaignForSegment(
+  campaigns: SmartleadCampaignSummary[],
+  expectedCampaignName: string,
+) {
+  const expected = normalizeCampaignName(expectedCampaignName);
+  return campaigns.find(
+    (campaign) => normalizeCampaignName(campaign.name) === expected,
+  );
 }
 
 function runProgress(run: SmartleadRun) {
@@ -270,6 +298,7 @@ function LoadingPanel() {
 
 export function SmartleadExportButton() {
   const [campaignId, setCampaignId] = useState("");
+  const [segmentId, setSegmentId] = useState("");
   const [limit, setLimit] = useState(200);
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState("");
@@ -277,6 +306,9 @@ export function SmartleadExportButton() {
   const [campaigns, setCampaigns] = useState<SmartleadCampaignSummary[]>([]);
   const [campaignsError, setCampaignsError] = useState("");
   const [loadingCampaigns, setLoadingCampaigns] = useState(true);
+  const [segments, setSegments] = useState<SmartleadSegmentOption[]>([]);
+  const [segmentsError, setSegmentsError] = useState("");
+  const [loadingSegments, setLoadingSegments] = useState(true);
   const [manualEntry, setManualEntry] = useState(false);
   const [manualBatchSize, setManualBatchSize] = useState(false);
   const [dashboard, setDashboard] = useState<SmartleadDashboard | null>(null);
@@ -311,7 +343,6 @@ export function SmartleadExportButton() {
           throw new Error(payload.error ?? "No se pudieron cargar las campañas de Smartlead.");
         }
         setCampaigns(payload.campaigns);
-        setCampaignId((current) => current || payload.campaigns?.[0]?.id || "");
         setCampaignsError("");
       } catch (error) {
         if (!cancelled) {
@@ -329,30 +360,81 @@ export function SmartleadExportButton() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    async function loadSegments() {
+      try {
+        const response = await fetch("/api/export/smartlead/segments", { cache: "no-store" });
+        const payload = (await response.json()) as SegmentsResponse;
+        if (cancelled) return;
+        if (!response.ok || !payload.segments) {
+          throw new Error(payload.error ?? "No se pudieron cargar los segmentos.");
+        }
+        setSegments(payload.segments);
+        setSegmentId((current) => current || payload.segments?.[0]?.id || "");
+        setSegmentsError("");
+      } catch (error) {
+        if (!cancelled) {
+          setSegments([]);
+          setSegmentsError(error instanceof Error ? error.message : "No se pudieron cargar los segmentos.");
+        }
+      } finally {
+        if (!cancelled) setLoadingSegments(false);
+      }
+    }
+    loadSegments();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     loadDashboard();
     const intervalId = window.setInterval(() => loadDashboard(true), 5_000);
     return () => window.clearInterval(intervalId);
   }, [loadDashboard]);
 
+  const selectedSegment = segments.find((segment) => segment.id === segmentId) ?? null;
+  const matchedCampaign = selectedSegment
+    ? findCampaignForSegment(campaigns, selectedSegment.expectedCampaignName)
+    : undefined;
+
   useEffect(() => {
-    const availableLeads = dashboard?.queue.availableLeads;
+    if (!selectedSegment) return;
+    if (matchedCampaign) {
+      setCampaignId(matchedCampaign.id);
+      setManualEntry(false);
+      return;
+    }
+    setCampaignId("");
+  }, [selectedSegment, matchedCampaign]);
+
+  useEffect(() => {
+    const availableLeads = selectedSegment?.pendingCount ?? dashboard?.queue.availableLeads;
     if (!availableLeads || availableLeads < 1) return;
     setLimit((current) => Math.min(current, availableLeads));
-  }, [dashboard?.queue.availableLeads]);
+  }, [selectedSegment?.pendingCount, dashboard?.queue.availableLeads]);
 
   const queue = dashboard?.queue;
   const selectedCampaign = campaigns.find((campaign) => campaign.id === campaignId);
-  const limitTooLarge = queue ? limit > queue.availableLeads : true;
+  const segmentPending = selectedSegment?.pendingCount ?? 0;
+  const availableForSegment = Math.min(queue?.availableLeads ?? 0, segmentPending);
+  const campaignMismatch = Boolean(selectedSegment && !matchedCampaign && !loadingCampaigns);
+  const limitTooLarge = availableForSegment < 1 || limit > availableForSegment;
   const submissionBlocked = running
     || loadingDashboard
+    || loadingSegments
     || !dashboard
+    || !segmentId
     || !campaignId.trim()
+    || campaignMismatch
     || Boolean(queue?.blocked)
     || limitTooLarge;
-  const blockingReason = queue?.reason
-    ?? (limitTooLarge && queue
-      ? `Este lote no cabe: hay ${formatNumber(queue.availableLeads)} leads listos disponibles.`
-      : null);
+  const blockingReason = campaignMismatch && selectedSegment
+    ? `No hay una campaña Smartlead llamada «${selectedSegment.expectedCampaignName}». Creala o renombrala antes de enviar.`
+    : queue?.reason
+      ?? (limitTooLarge && selectedSegment
+        ? `Este lote no cabe: hay ${formatNumber(availableForSegment)} leads listos en este segmento.`
+        : null);
 
   async function queueSync(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -367,7 +449,8 @@ export function SmartleadExportButton() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           campaignId: campaignId.trim(),
-          campaignName: selectedCampaign?.name,
+          campaignName: selectedCampaign?.name ?? selectedSegment?.expectedCampaignName,
+          segmentId,
           limit,
         }),
       });
@@ -527,29 +610,57 @@ export function SmartleadExportButton() {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-white">Enviar desde inventario</p>
-                    <p className="mt-1 text-[0.68rem] text-white/36">Este envío no ejecuta enriquecimiento.</p>
+                    <p className="mt-1 text-[0.68rem] text-white/36">
+                      Solo leads del segmento elegido (dolor + idioma). Este envío no ejecuta enriquecimiento.
+                    </p>
                   </div>
                   <Send className="h-5 w-5 text-accent" />
                 </div>
 
                 <label className="mt-6 block text-[0.68rem] font-semibold text-white/55">
+                  Segmento
+                  {loadingSegments ? (
+                    <div className="mt-2 flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white/45">
+                      <LoaderCircle className="h-4 w-4 animate-spin" /> Cargando segmentos...
+                    </div>
+                  ) : (
+                    <select
+                      value={segmentId}
+                      onChange={(event) => setSegmentId(event.target.value)}
+                      required
+                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground outline-none focus:border-accent"
+                    >
+                      {segments.map((segment) => (
+                        <option key={segment.id} value={segment.id}>
+                          {segment.label} · {formatNumber(segment.pendingCount)} listos
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+                {segmentsError ? <p className="mt-2 text-2xs text-warning">{segmentsError}</p> : null}
+                {selectedSegment ? (
+                  <p className="mt-2 text-[0.65rem] leading-5 text-white/34">
+                    Campaña esperada: {selectedSegment.expectedCampaignName}. Los leads se filtran por señal de dolor e idioma ({selectedSegment.language.toUpperCase()}).
+                  </p>
+                ) : null}
+
+                <label className="mt-5 block text-[0.68rem] font-semibold text-white/55">
                   Campaña de Smartlead
                   {loadingCampaigns ? (
                     <div className="mt-2 flex min-h-11 items-center gap-2 rounded-[0.7rem] border border-white/8 bg-black/20 px-3 text-sm text-white/45">
                       <LoaderCircle className="h-4 w-4 animate-spin" /> Cargando campañas...
                     </div>
-                  ) : !manualEntry && campaigns.length > 0 ? (
+                  ) : !manualEntry && matchedCampaign ? (
                     <select
                       value={campaignId}
                       onChange={(event) => setCampaignId(event.target.value)}
                       required
                       className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground outline-none focus:border-accent"
                     >
-                      {campaigns.map((campaign) => (
-                        <option key={campaign.id} value={campaign.id}>
-                          {campaign.name} · {campaign.status}
-                        </option>
-                      ))}
+                      <option value={matchedCampaign.id}>
+                        {matchedCampaign.name} · {matchedCampaign.status}
+                      </option>
                     </select>
                   ) : (
                     <input
@@ -557,18 +668,25 @@ export function SmartleadExportButton() {
                       onChange={(event) => setCampaignId(event.target.value)}
                       placeholder="ID de campaña"
                       required
-                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground placeholder:text-ink-muted outline-none focus:border-accent"
+                      disabled={campaignMismatch}
+                      className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground placeholder:text-ink-muted outline-none focus:border-accent disabled:opacity-40"
                     />
                   )}
                 </label>
                 {campaignsError ? <p className="mt-2 text-2xs text-warning">{campaignsError}</p> : null}
-                {!loadingCampaigns && campaigns.length > 0 ? (
+                {campaignMismatch ? (
+                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2.5 text-2xs leading-5 text-warning">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    No se encontró la campaña «{selectedSegment?.expectedCampaignName}» en Smartlead. El envío está bloqueado hasta que exista con ese nombre.
+                  </div>
+                ) : null}
+                {!loadingCampaigns && matchedCampaign ? (
                   <button
                     type="button"
                     onClick={() => setManualEntry((value) => !value)}
                     className="mt-2 text-[0.65rem] text-white/38 underline decoration-dotted underline-offset-4 hover:text-white/65"
                   >
-                    {manualEntry ? "Elegir de la lista" : "Escribir ID manualmente"}
+                    {manualEntry ? "Usar campaña emparejada" : "Escribir ID manualmente"}
                   </button>
                 ) : null}
 
@@ -578,10 +696,10 @@ export function SmartleadExportButton() {
                     <input
                       type="number"
                       min={1}
-                      max={Math.max(1, Math.min(400, queue?.availableLeads ?? 400))}
+                      max={Math.max(1, Math.min(400, availableForSegment || 400))}
                       value={limit}
                       onChange={(event) => setLimit(Math.min(
-                        Math.max(1, Math.min(400, queue?.availableLeads ?? 400)),
+                        Math.max(1, Math.min(400, availableForSegment || 400)),
                         Math.max(1, Number(event.target.value) || 1),
                       ))}
                       className="mt-2 h-10 w-full rounded-lg border border-white/[0.08] bg-black/25 px-3 text-sm text-ink-foreground outline-none focus:border-accent"
@@ -589,7 +707,7 @@ export function SmartleadExportButton() {
                   ) : (
                     <div className="mt-2 grid grid-cols-5 gap-2">
                       {BATCH_PRESETS.map((preset) => {
-                        const disabled = preset > (queue?.availableLeads ?? 0);
+                        const disabled = preset > availableForSegment;
                         return (
                           <button
                             key={preset}
@@ -618,7 +736,7 @@ export function SmartleadExportButton() {
                       {manualBatchSize ? "Usar tamaños rápidos" : "Cantidad personalizada"}
                     </button>
                     <span className="text-[0.65rem] font-normal text-white/32">
-                      {formatNumber(queue?.availableLeads ?? 0)} disponibles
+                      {formatNumber(availableForSegment)} en este segmento
                     </span>
                   </div>
                 </div>

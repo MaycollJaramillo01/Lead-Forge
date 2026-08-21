@@ -12,6 +12,7 @@ export interface SmartleadLeadInput {
   linkedin?: string | null;
   painScore?: number | null;
   recommendedService?: string | null;
+  painSignal?: string | null;
 }
 
 export interface PushLeadsArgs {
@@ -194,6 +195,7 @@ function leadPayload(lead: SmartleadLeadInput) {
     custom_fields: {
       "Pain score": lead.painScore ?? 0,
       "Recommended service": lead.recommendedService ?? "",
+      "Pain signal": lead.painSignal ?? "",
     },
   };
 }
