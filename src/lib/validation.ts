@@ -40,6 +40,7 @@ export const leadsQuerySchema = z.object({
   zip: z.string().optional(),
   industry: z.string().optional(),
   source: z.string().optional(),
+  language: z.enum(["all", "es", "en"]).default("all"),
   task: z.string().uuid().optional(),
   priority: z.string().optional().transform((value, context) => {
     if (!value) return undefined;

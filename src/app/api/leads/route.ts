@@ -3,6 +3,7 @@ import { getSql } from "@/lib/db";
 import { leadsQuerySchema } from "@/lib/validation";
 import { requireApprovedSession } from "@/lib/security/session";
 import { buildLeadsQueryConditions } from "@/lib/leads/query-conditions";
+import { LEAD_LANGUAGE_SELECT_SQL } from "@/lib/leads/language";
 import { rateLimit, clientIp, rateLimitHeaders } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +59,7 @@ export async function GET(req: Request) {
            l.social_profiles, l.pain_score, l.pain_signals, l.recommended_service,
            l.priority, l.enriched_at, l.enrichment_status,
            l.outreach_status, l.outreach_channel, l.outreach_batch_id,
+           ${LEAD_LANGUAGE_SELECT_SQL} AS language,
            ${createdAtSelect} AS created_at
     FROM leads l ${taskJoin}
     WHERE ${conditions.join(" AND ")}

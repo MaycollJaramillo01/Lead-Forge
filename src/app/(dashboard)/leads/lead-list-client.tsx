@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Gauge, Globe2, LoaderCircle, Lock, Mail, Megaphone, Star } from "lucide-react";
+import { ArrowRight, Check, Gauge, Globe2, Languages, LoaderCircle, Lock, Mail, Megaphone, Star } from "lucide-react";
 import { LeadScoreBadge } from "@/components/lead-score-badge";
 import type { LeadPriority } from "@/lib/lead-enrichment";
 
@@ -29,6 +29,7 @@ export interface LeadListItem {
   recommended_service: string | null;
   priority: LeadPriority;
   enrichment_status: "pending" | "processing" | "completed" | "failed";
+  language: "es" | "en";
 }
 
 interface EnrichResponse {
@@ -52,6 +53,23 @@ function DigitalIndicators({ lead }: { lead: LeadListItem }) {
         </span>
       ))}
     </div>
+  );
+}
+
+function categoryLabel(category: string | null): string {
+  return category?.split(" · ")[0]?.trim() || "Sin categoría";
+}
+
+function LanguageBadge({ language }: { language: LeadListItem["language"] }) {
+  const spanish = language === "es";
+  return (
+    <span
+      title="Idioma estimado a partir de señales públicas"
+      className={spanish ? "badge-primary shrink-0" : "badge-neutral shrink-0"}
+    >
+      <Languages className="h-3 w-3" aria-hidden="true" />
+      {spanish ? "Español" : "Inglés"}
+    </span>
   );
 }
 
@@ -101,7 +119,8 @@ export function LeadListClient({ initialLeads, detailQuery, view }: { initialLea
       <div className="sticky top-[4.25rem] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface/95 p-2.5 shadow-sm backdrop-blur-lg">
         <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 px-2 text-sm font-medium">
           <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(leads.map((lead) => lead.id)))} className="h-4 w-4" />
-          Seleccionar vista ({selected.size})
+          {allSelected ? "Página seleccionada" : "Seleccionar página"}
+          {selected.size > 0 && <span className="badge-primary">{selected.size}</span>}
         </label>
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs text-muted-foreground" aria-live="polite">{notice}</p>
@@ -131,7 +150,7 @@ export function LeadListClient({ initialLeads, detailQuery, view }: { initialLea
                 {leads.map((lead) => (
                   <tr key={lead.id} className="group transition-colors duration-fast hover:bg-muted/40">
                     <td className="px-4 py-4 align-top"><input type="checkbox" checked={selected.has(lead.id)} onChange={() => toggle(lead.id)} aria-label={`Seleccionar ${lead.name}`} className="mt-1.5 h-4 w-4" /></td>
-                    <td className="max-w-xs px-4 py-4 align-top"><Link href={`/leads/${lead.id}${detailQuery}`} className="font-semibold group-hover:text-primary">{lead.name}</Link><p className="mt-1 text-xs text-muted-foreground">{[lead.city, lead.region].filter(Boolean).join(", ") || "Ubicación no disponible"}</p><p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{lead.category || "Sin categoría"}</p></td>
+                    <td className="max-w-xs px-4 py-4 align-top"><div className="flex items-start gap-2"><Link href={`/leads/${lead.id}${detailQuery}`} className="min-w-0 flex-1 font-semibold group-hover:text-primary">{lead.name}</Link><LanguageBadge language={lead.language} /></div><p className="mt-1 text-xs text-muted-foreground">{[lead.city, lead.region].filter(Boolean).join(", ") || "Ubicación no disponible"}</p><p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{categoryLabel(lead.category)}</p></td>
                     <td className="px-4 py-4 align-top"><LeadScoreBadge score={lead.pain_score} priority={lead.priority} compact /></td>
                     <td className="max-w-sm px-4 py-4 align-top"><DigitalIndicators lead={lead} />{lead.tech_stack.length > 0 && <p className="mt-2 text-2xs text-muted-foreground">{lead.tech_stack.slice(0, 3).join(" · ")}</p>}</td>
                     <td className="px-4 py-4 align-top"><p className="font-mono text-xs">{lead.owner_email || lead.phone || "Sin contacto directo"}</p>{lead.rating != null && <p className="mt-2 inline-flex items-center gap-1 text-xs"><Star className="h-3.5 w-3.5 fill-warning text-warning" /> {lead.rating} ({lead.reviews_count ?? 0})</p>}</td>
@@ -151,12 +170,16 @@ export function LeadListClient({ initialLeads, detailQuery, view }: { initialLea
 
 function LeadCard({ lead, detailQuery, checked, onToggle }: { lead: LeadListItem; detailQuery: string; checked: boolean; onToggle: () => void }) {
   return (
-    <article className="card p-4">
+    <article className="card p-4 transition-all duration-fast hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md focus-within:border-primary/40">
       <div className="flex items-start gap-3">
         <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Seleccionar ${lead.name}`} className="mt-1.5 h-4 w-4 shrink-0" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-base tracking-[-0.015em]">{lead.name}</h2>
+          <div className="flex items-start gap-2">
+            <h2 className="min-w-0 flex-1 truncate font-display text-base tracking-[-0.015em]">{lead.name}</h2>
+            <LanguageBadge language={lead.language} />
+          </div>
           <p className="mt-1 text-xs text-muted-foreground">{[lead.city, lead.region].filter(Boolean).join(", ") || "Ubicación no disponible"}</p>
+          <p className="mt-1 truncate text-xs text-muted-foreground">{categoryLabel(lead.category)}</p>
         </div>
       </div>
       <div className="mt-4"><LeadScoreBadge score={lead.pain_score} priority={lead.priority} compact /></div>

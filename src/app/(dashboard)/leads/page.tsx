@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
-import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, List, Search, Target, TriangleAlert, UsersRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, Languages, List, Search, Target, TriangleAlert, UsersRound } from "lucide-react";
 import { LeadListClient, type LeadListItem } from "./lead-list-client";
 import { getWorkspaceId } from "@/lib/security/session";
 import type { LeadPriority } from "@/lib/lead-enrichment";
+import { LEAD_LANGUAGE_SELECT_SQL, SPANISH_LANGUAGE_SIGNAL_SQL, leadLanguageConditionSql, type LeadLanguageFilter } from "@/lib/leads/language";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const location = one(sp.location);
   const service = one(sp.service);
   const task = one(sp.task);
+  const language: LeadLanguageFilter = ["es", "en"].includes(one(sp.language) ?? "")
+    ? one(sp.language) as LeadLanguageFilter
+    : "all";
   const channel = ["email", "call", "both", "none"].includes(one(sp.channel) ?? "")
     ? one(sp.channel)!
     : "all";
@@ -85,6 +89,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     phoneSelect = "selected_tl.phone_snapshot";
   }
 
+  // Keep the language totals scoped to every other active filter so the
+  // segmented control previews exactly how many results each option has.
+  const languageBaseWhere = `WHERE ${conditions.join(" AND ")}`;
+  const languageBaseValues = [...values];
+  if (language === "es" || language === "en") {
+    conditions.push(leadLanguageConditionSql(language));
+  }
+
   const page = Math.max(1, Number(one(sp.page) ?? 1) || 1);
   const pageSize = 24;
   const offset = (page - 1) * pageSize;
@@ -94,13 +106,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const where = `WHERE ${conditions.join(" AND ")}`;
   const dataValues = [...values, pageSize, offset];
 
-  const [leadRows, statsRows, categories, services, tasks] = await Promise.all([
+  const [leadRows, statsRows, languageStatsRows, categories, services, tasks] = await Promise.all([
     db(`
       SELECT l.id, ${nameSelect} AS name, l.category, l.city, l.region, l.postal_code,
              l.website, ${phoneSelect} AS phone, l.phone_e164, l.owner_email,
              l.email_verification_status, l.dnc_status, l.rating, l.reviews_count,
              l.page_speed_score, l.has_ssl, l.tech_stack, l.pain_score, l.pain_signals,
-             l.recommended_service, l.priority, l.enrichment_status
+             l.recommended_service, l.priority, l.enrichment_status,
+             ${LEAD_LANGUAGE_SELECT_SQL} AS language
       FROM leads l ${taskJoin} ${where}
       ORDER BY ${sortColumn} ${direction} NULLS LAST, l.id DESC
       LIMIT $${idx++} OFFSET $${idx}
@@ -111,9 +124,15 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
              COUNT(*) FILTER (WHERE l.priority = 'critical')::int AS critical
       FROM leads l ${taskJoin} ${where}
     `, values),
+    db(`
+      SELECT
+        COUNT(*) FILTER (WHERE ${SPANISH_LANGUAGE_SIGNAL_SQL})::int AS spanish,
+        COUNT(*) FILTER (WHERE NOT ${SPANISH_LANGUAGE_SIGNAL_SQL})::int AS english
+      FROM leads l ${taskJoin} ${languageBaseWhere}
+    `, languageBaseValues),
     // Los desplegables de filtro también se arman por subcuenta: si no, la
     // lista de categorías y servicios delata el inventario de otros clientes.
-    db`SELECT DISTINCT category FROM leads WHERE workspace_id = ${wsId} AND category IS NOT NULL ORDER BY category LIMIT 100`,
+    db`SELECT DISTINCT split_part(category, ' · ', 1) AS category FROM leads WHERE workspace_id = ${wsId} AND category IS NOT NULL ORDER BY category LIMIT 100`,
     db`SELECT DISTINCT recommended_service FROM leads WHERE workspace_id = ${wsId} AND recommended_service IS NOT NULL ORDER BY recommended_service`,
     db`SELECT id, keyword, location FROM scrape_tasks WHERE workspace_id = ${wsId} ORDER BY created_at DESC LIMIT 50`,
   ]);
@@ -141,12 +160,22 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     recommended_service: row.recommended_service ? String(row.recommended_service) : null,
     priority: priorityOf(row.priority),
     enrichment_status: ["pending", "processing", "completed", "failed"].includes(String(row.enrichment_status)) ? row.enrichment_status as LeadListItem["enrichment_status"] : "pending",
+    language: row.language === "es" ? "es" : "en",
   }));
   const stats = statsRows[0] ?? { total: 0, average_pain: 0, critical: 0 };
   const total = Number(stats.total ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const languageStats = languageStatsRows[0] ?? { spanish: 0, english: 0 };
+  const spanishCount = Number(languageStats.spanish ?? 0);
+  const englishCount = Number(languageStats.english ?? 0);
   const view = one(sp.view) === "grid" ? "grid" : "table";
-  const hasFilters = conditions.length > 1 || Boolean(task);
+  const advancedFilterCount = [
+    state, zip, category, location, service, task, maxPageSpeed,
+    minPainScore > 0 ? String(minPainScore) : undefined,
+    channel !== "all" ? channel : undefined,
+    one(sp.hasWebsite), one(sp.hasSsl), priorities.length ? priorities.join(",") : undefined,
+  ].filter(Boolean).length;
+  const hasFilters = language !== "all" || advancedFilterCount > 0;
   const exportParams = new URLSearchParams();
   Object.entries(sp).forEach(([key, value]) => {
     if (key === "page" || key === "view") return;
@@ -156,18 +185,52 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <header className="relative overflow-hidden rounded-2xl border border-border bg-surface px-5 py-6 sm:px-7 sm:py-7">
+        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-primary/10 blur-3xl" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-end justify-between gap-5">
+          <div>
           <p className="eyebrow">Inteligencia de oportunidades</p>
-          <h1 className="page-title mt-2">Dolor digital, a primera vista.</h1>
+          <h1 className="page-title mt-2 text-balance">Encuentra la oportunidad correcta, más rápido.</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Prioriza negocios por señales verificables, enriquece contactos en lote y enfoca tu equipo donde existe una necesidad concreta.
+            Filtra por idioma y señales digitales, compara prioridades y prepara tu siguiente contacto desde una sola vista.
           </p>
+          </div>
+          <a href={`/api/leads/export?${exportParams}`} className="btn-secondary shrink-0">
+            <Download className="h-4 w-4" strokeWidth={1.8} /> Exportar resultados
+          </a>
         </div>
-        <a href={`/api/leads/export?${exportParams}`} className="btn-secondary">
-          <Download className="h-4 w-4" strokeWidth={1.8} /> Exportar CSV
-        </a>
       </header>
+
+      <section className="grid gap-4 rounded-2xl border border-border bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-4" aria-labelledby="language-filter-title">
+        <div className="flex items-start gap-3 px-1">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+            <Languages className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 id="language-filter-title" className="text-sm font-semibold">Idioma del lead</h2>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">El español se detecta por señales públicas; el resto se agrupa como inglés.</p>
+          </div>
+        </div>
+        <nav className="grid grid-cols-3 rounded-xl bg-surface-sunken p-1" aria-label="Filtrar leads por idioma">
+          {([
+            ["all", "Todos", spanishCount + englishCount],
+            ["es", "Español", spanishCount],
+            ["en", "Inglés", englishCount],
+          ] as const).map(([value, label, count]) => {
+            const active = language === value;
+            return (
+              <Link
+                key={value}
+                href={queryHref(sp, { language: value === "all" ? undefined : value, page: "1" })}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-all duration-fast ${active ? "bg-surface text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {label}<span className="font-mono text-2xs tabular-nums opacity-65">{count}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </section>
 
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Resumen de leads">
         <StatCard icon={UsersRound} label="Leads filtrados" value={total} />
@@ -175,12 +238,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <StatCard icon={TriangleAlert} label="Críticos" value={Number(stats.critical ?? 0)} danger />
       </section>
 
-      <details open className="card group p-4 sm:p-5">
+      <details open={advancedFilterCount > 0} className="card group p-4 sm:p-5">
         <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">
-          <span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" strokeWidth={1.8} /> Filtros avanzados</span>
-          <span className="text-xs font-normal text-muted-foreground group-open:hidden">Mostrar</span>
+          <span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" strokeWidth={1.8} /> Más filtros {advancedFilterCount > 0 && <span className="badge-primary">{advancedFilterCount} activos</span>}</span>
+          <span className="text-xs font-normal text-muted-foreground group-open:hidden">Abrir</span>
         </summary>
         <form className="mt-5 grid gap-5" method="get">
+          {language !== "all" && <input type="hidden" name="language" value={language} />}
+          <input type="hidden" name="view" value={view} />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Categoría"><select name="category" defaultValue={category ?? ""} className="filter-control"><option value="">Todas</option>{categories.map((item) => <option key={String(item.category)} value={String(item.category)}>{String(item.category)}</option>)}</select></Field>
             <Field label="Ubicación"><input name="location" defaultValue={location} placeholder="Ciudad, estado o ZIP" className="filter-control" /></Field>

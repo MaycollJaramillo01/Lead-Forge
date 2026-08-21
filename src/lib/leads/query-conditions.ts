@@ -1,3 +1,5 @@
+import { leadLanguageConditionSql, type LeadLanguageFilter } from "./language";
+
 export interface LeadQueryConditions {
   conditions: string[];
   values: unknown[];
@@ -31,6 +33,7 @@ export interface BuildConditionsInput {
   service?: string;
   task?: string;
   format?: string;
+  language?: LeadLanguageFilter;
   workspaceId?: string;
 }
 
@@ -63,6 +66,9 @@ export function buildLeadsQueryConditions(
     values.push(`%${input.location}%`);
   }
   if (input.source) { conditions.push(`l.source = $${index++}`); values.push(input.source); }
+  if (input.language === "es" || input.language === "en") {
+    conditions.push(leadLanguageConditionSql(input.language));
+  }
   if (input.priority?.length) {
     const enrichmentPriorities = input.priority.filter((v) => ["critical", "high", "medium", "low"].includes(v));
     const legacyPriorities = input.priority.filter((v) => ["hot", "warm", "cold"].includes(v));

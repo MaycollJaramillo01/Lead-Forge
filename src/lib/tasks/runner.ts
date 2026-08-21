@@ -388,7 +388,12 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId: stri
       ${lead.score.adsFitScore}, ${lead.score.contactabilityScore}, ${lead.score.priority},
       ${JSON.stringify(lead.score.scoreBreakdown)}::jsonb, 2,
       ${lead.audit ? JSON.stringify(lead.audit) : null}::jsonb,
-      ${JSON.stringify({ sourceId: lead.raw.source_id, rawTags: lead.raw.raw_tags })}::jsonb,
+      ${JSON.stringify({
+        sourceId: lead.raw.source_id,
+        rawTags: lead.raw.raw_tags,
+        audienceLanguage: lead.latinoSignal ? "es" : null,
+        languageSignal: lead.latinoSignal,
+      })}::jsonb,
       ${lead.audit ? new Date() : null}, NOW(), NOW(),
       ${workspaceId}
     )
