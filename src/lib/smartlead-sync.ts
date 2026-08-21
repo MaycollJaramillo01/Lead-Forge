@@ -1,4 +1,11 @@
 import { getSql } from "@/lib/db";
+import { leadLanguageConditionSql } from "@/lib/leads/language";
+import {
+  getSegment,
+  pickPainSignal,
+  type SmartleadSegment,
+  type SmartleadSegmentId,
+} from "@/lib/smartlead-segments";
 import {
   pushLeadsToSmartlead,
   type SmartleadLeadInput,
@@ -19,6 +26,10 @@ export interface PendingSmartleadLead {
   linkedin: string | null;
   painScore: number;
   recommendedService: string | null;
+  /** Señales de dolor crudas del lead (JSONB). */
+  painSignals: string[];
+  /** Signal que encaja con el segmento (va a Smartlead como custom field). */
+  painSignal: string | null;
 }
 
 export interface SmartleadBatchSummary {
@@ -41,6 +52,19 @@ export interface SmartleadEnrichmentResult {
   failures: SmartleadEnrichmentFailure[];
 }
 
+const PENDING_BASE_PREDICATE = `
+  COALESCE(l.synced_to_smartlead, false) = false
+  AND l.enrichment_status = 'completed'
+  AND l.enriched_at >= NOW() - INTERVAL '7 days'
+  AND COALESCE(l.email_verification_status, 'unverified') <> 'invalid'
+  AND COALESCE(
+        NULLIF(TRIM(l.owner_email), ''),
+        NULLIF(TRIM(l.email), '')
+      ) IS NOT NULL
+  AND COALESCE(l.pain_score, 0) > 0
+  AND NULLIF(TRIM(l.recommended_service), '') IS NOT NULL
+`;
+
 /**
  * "Listo para Smartlead" NO es lo mismo que "listo para el CSV de email".
  * Smartlead acepta cualquier buzón que no esté marcado `invalid`; el export CSV
@@ -56,12 +80,93 @@ export interface SmartleadEnrichmentResult {
  * `smartlead_lead_readiness`; se dejó pendiente porque reescribir las 5 sin
  * poder correr la suite de tests es más riesgo que beneficio.
  */
+
+function parsePainSignals(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
+}
+
+function mapPendingRow(
+  row: Record<string, unknown>,
+  segment?: SmartleadSegment,
+): PendingSmartleadLead {
+  const painSignals = parsePainSignals(row.pain_signals);
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    ownerName: row.owner_name ? String(row.owner_name) : null,
+    companyName: row.company_name ? String(row.company_name) : null,
+    website: row.website ? String(row.website) : null,
+    phone: row.phone ? String(row.phone) : null,
+    city: row.city ? String(row.city) : null,
+    region: row.region ? String(row.region) : null,
+    postalCode: row.postal_code ? String(row.postal_code) : null,
+    country: row.country ? String(row.country) : null,
+    linkedin: row.linkedin ? String(row.linkedin) : null,
+    painScore: Number(row.pain_score ?? 0),
+    recommendedService: row.recommended_service
+      ? String(row.recommended_service)
+      : null,
+    painSignals,
+    painSignal: segment ? pickPainSignal(painSignals, segment) : painSignals[0] ?? null,
+  };
+}
+
+function segmentPainExistsSql(patternsParam: string): string {
+  return `EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements_text(COALESCE(l.pain_signals, '[]'::jsonb)) AS signal
+    WHERE signal ILIKE ANY(${patternsParam}::text[])
+  )`;
+}
+
 export async function findSmartleadPendingLeads(
   limit: number,
   workspaceId: string,
+  segmentId?: SmartleadSegmentId,
 ): Promise<PendingSmartleadLead[]> {
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(limit)));
   const sql = getSql();
+  const segment = segmentId ? getSegment(segmentId) : undefined;
+  if (segmentId && !segment) {
+    throw new Error(`Unknown Smartlead segment: ${segmentId}`);
+  }
+
+  if (segment) {
+    const languageCondition = leadLanguageConditionSql(segment.language);
+    const rows = await sql(
+      `
+      SELECT l.id::text AS id,
+             COALESCE(
+               NULLIF(TRIM(l.owner_email), ''),
+               NULLIF(TRIM(l.email), ''),
+               ''
+             ) AS email,
+             l.owner_name,
+             l.name AS company_name,
+             l.website,
+             COALESCE(l.phone_e164, l.phone) AS phone,
+             l.city,
+             l.region,
+             l.postal_code,
+             l.country,
+             l.social_profiles->>'linkedin' AS linkedin,
+             l.pain_score,
+             l.recommended_service,
+             l.pain_signals
+      FROM leads l
+      WHERE l.workspace_id = $1
+        AND ${PENDING_BASE_PREDICATE}
+        AND ${languageCondition}
+        AND ${segmentPainExistsSql("$2")}
+      ORDER BY l.enriched_at ASC, l.created_at ASC, l.id ASC
+      LIMIT $3
+      `,
+      [workspaceId, segment.painPatterns, safeLimit],
+    );
+    return (rows as Array<Record<string, unknown>>).map((row) => mapPendingRow(row, segment));
+  }
+
   const rows = await sql`
     SELECT l.id::text AS id,
            COALESCE(
@@ -79,7 +184,8 @@ export async function findSmartleadPendingLeads(
            l.country,
            l.social_profiles->>'linkedin' AS linkedin,
            l.pain_score,
-           l.recommended_service
+           l.recommended_service,
+           l.pain_signals
     FROM leads l
     WHERE l.workspace_id = ${workspaceId}
       AND COALESCE(l.synced_to_smartlead, false) = false
@@ -96,27 +202,35 @@ export async function findSmartleadPendingLeads(
     LIMIT ${safeLimit}
   `;
 
-  return (rows as Array<Record<string, unknown>>).map((row) => ({
-    id: String(row.id),
-    email: String(row.email),
-    ownerName: row.owner_name ? String(row.owner_name) : null,
-    companyName: row.company_name ? String(row.company_name) : null,
-    website: row.website ? String(row.website) : null,
-    phone: row.phone ? String(row.phone) : null,
-    city: row.city ? String(row.city) : null,
-    region: row.region ? String(row.region) : null,
-    postalCode: row.postal_code ? String(row.postal_code) : null,
-    country: row.country ? String(row.country) : null,
-    linkedin: row.linkedin ? String(row.linkedin) : null,
-    painScore: Number(row.pain_score ?? 0),
-    recommendedService: row.recommended_service
-      ? String(row.recommended_service)
-      : null,
-  }));
+  return (rows as Array<Record<string, unknown>>).map((row) => mapPendingRow(row));
 }
 
-export async function countSmartleadPending(workspaceId: string): Promise<number> {
+export async function countSmartleadPending(
+  workspaceId: string,
+  segmentId?: SmartleadSegmentId,
+): Promise<number> {
   const sql = getSql();
+  const segment = segmentId ? getSegment(segmentId) : undefined;
+  if (segmentId && !segment) {
+    throw new Error(`Unknown Smartlead segment: ${segmentId}`);
+  }
+
+  if (segment) {
+    const languageCondition = leadLanguageConditionSql(segment.language);
+    const rows = await sql(
+      `
+      SELECT COUNT(*)::int AS c
+      FROM leads l
+      WHERE l.workspace_id = $1
+        AND ${PENDING_BASE_PREDICATE}
+        AND ${languageCondition}
+        AND ${segmentPainExistsSql("$2")}
+      `,
+      [workspaceId, segment.painPatterns],
+    );
+    return Number((rows as Array<Record<string, unknown>>)[0]?.c ?? 0);
+  }
+
   const rows = await sql`
     SELECT COUNT(*)::int AS c
     FROM leads l
@@ -195,6 +309,7 @@ function mapSmartleadLead(lead: PendingSmartleadLead): SmartleadLeadInput {
     linkedin: lead.linkedin,
     painScore: lead.painScore,
     recommendedService: lead.recommendedService,
+    painSignal: lead.painSignal,
   };
 }
 
@@ -255,8 +370,13 @@ export async function runSmartleadSyncBatch(input: {
   campaignId: string;
   workspaceId: string;
   limit: number;
+  segmentId?: SmartleadSegmentId;
 }): Promise<SmartleadBatchSummary> {
-  const pending = await findSmartleadPendingLeads(input.limit, input.workspaceId);
+  const pending = await findSmartleadPendingLeads(
+    input.limit,
+    input.workspaceId,
+    input.segmentId,
+  );
   const enrichment = await validateSmartleadReadyLeads(pending);
   return syncEnrichedSmartleadLeads({
     campaignId: input.campaignId,

@@ -17,6 +17,7 @@ import {
   SMARTLEAD_AUTO_ENRICH_CRON,
   SMARTLEAD_READY_TARGET,
 } from "@/lib/smartlead-readiness";
+import { isSmartleadSegmentId } from "@/lib/smartlead-segments";
 import { inngest } from "../client";
 
 export const runSmartleadSync = inngest.createFunction(
@@ -119,11 +120,17 @@ export const runSmartleadSync = inngest.createFunction(
     // cualquier cliente y los mandaria a la campana de otro.
     const workspaceId = typeof event.data.workspaceId === "string" ? event.data.workspaceId : null;
     if (!workspaceId) throw new Error("smartlead/sync.requested sin workspaceId");
+    const segmentIdRaw = typeof event.data.segmentId === "string" ? event.data.segmentId : "";
+    if (!isSmartleadSegmentId(segmentIdRaw)) {
+      throw new Error("smartlead/sync.requested sin segmentId válido");
+    }
+    const segmentId = segmentIdRaw;
     const pending = await step.run("select-smartlead-leads", () =>
-      findSmartleadPendingLeads(event.data.limit, workspaceId),
+      findSmartleadPendingLeads(event.data.limit, workspaceId, segmentId),
     );
     console.info("[smartlead-sync] selected leads", {
       runId,
+      segmentId,
       requested: event.data.limit,
       selected: pending.length,
     });

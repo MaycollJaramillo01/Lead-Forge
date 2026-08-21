@@ -10,7 +10,7 @@ const { sql, pushLeadsToSmartlead } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ getSql: () => sql }));
 vi.mock("@/lib/smartlead", () => ({ pushLeadsToSmartlead }));
 
-import { countSmartleadPending, runSmartleadSyncBatch } from "@/lib/smartlead-sync";
+import { countSmartleadPending, findSmartleadPendingLeads, runSmartleadSyncBatch } from "@/lib/smartlead-sync";
 
 const pendingRow = {
   id: "221400",
@@ -26,6 +26,7 @@ const pendingRow = {
   linkedin: "https://linkedin.com/company/acme-roofing",
   pain_score: 75,
   recommended_service: "email",
+  pain_signals: ["Sin sitio web"],
 };
 
 describe("runSmartleadSyncBatch", () => {
@@ -63,6 +64,7 @@ describe("runSmartleadSyncBatch", () => {
           linkedin: "https://linkedin.com/company/acme-roofing",
           painScore: 75,
           recommendedService: "email",
+          painSignal: "Sin sitio web",
         },
       ],
     });
@@ -240,5 +242,47 @@ describe("countSmartleadPending", () => {
     expect(query).toContain("l.pain_score");
     expect(query).toContain("l.recommended_service");
     expect(query).not.toContain("l.website");
+  });
+
+  it("filters by language and pain patterns when a segmentId is provided", async () => {
+    sql.mockResolvedValueOnce([{ c: 12 }]);
+
+    const count = await countSmartleadPending(WS, "us-web-lenta-es");
+
+    expect(count).toBe(12);
+    expect(sql).toHaveBeenCalledTimes(1);
+    const [query, params] = sql.mock.calls[0] as [string, unknown[]];
+    expect(query).toContain("jsonb_array_elements_text");
+    expect(query).toContain("ILIKE ANY");
+    expect(query).toContain("señal pública");
+    expect(params).toEqual([WS, ["Web lenta%", "Web muy lenta%"]]);
+  });
+});
+
+describe("findSmartleadPendingLeads with segment", () => {
+  beforeEach(() => {
+    sql.mockReset();
+  });
+
+  it("passes workspace, pain patterns and limit, and maps painSignal for the segment", async () => {
+    sql.mockResolvedValueOnce([{
+      ...pendingRow,
+      pain_signals: ["Sin SSL", "Web lenta (40/100)"],
+    }]);
+
+    const leads = await findSmartleadPendingLeads(50, WS, "us-web-lenta-en");
+
+    expect(sql).toHaveBeenCalledTimes(1);
+    const [query, params] = sql.mock.calls[0] as [string, unknown[]];
+    expect(query).toContain("NOT");
+    expect(query).toContain("jsonb_array_elements_text");
+    expect(params).toEqual([WS, ["Web lenta%", "Web muy lenta%"], 50]);
+    expect(leads).toEqual([
+      expect.objectContaining({
+        id: "221400",
+        painSignals: ["Sin SSL", "Web lenta (40/100)"],
+        painSignal: "Web lenta (40/100)",
+      }),
+    ]);
   });
 });

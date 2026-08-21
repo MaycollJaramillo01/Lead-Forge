@@ -13,6 +13,7 @@ type Events = {
       campaignId: string;
       workspaceId: string;
       limit: number;
+      segmentId: string;
       requestedBy?: string;
     };
   };
