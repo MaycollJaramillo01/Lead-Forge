@@ -21,9 +21,57 @@ export interface CheerioAudit {
   technologies: string[];
   socialProfiles: SocialProfiles;
   robotsBlocked: boolean;
+  /** Evidencia de que el sitio atiende en español; null si no hay ninguna. */
+  spanishSignal: string | null;
 }
 
 const CHEAP_BUILDERS = ["Wix", "Weebly", "GoDaddy", "Squarespace"];
+
+/**
+ * Pure: evidencia de que el sitio atiende en español, en orden de fuerza.
+ *
+ * Existe porque la detección por nombre comercial pierde exactamente el caso
+ * más común fuera de EE. UU.: el dueño latino cuyo negocio se llama "Mike's
+ * Auto Repair" pero cuya web es bilingüe. El sitio ya se descarga para la
+ * auditoría, así que esta señal no cuesta ni un request extra.
+ *
+ * Solo mira marcado explícito de idioma — declaración `lang`, alternativas
+ * `hreflang` y rutas `/es/`. No infiere idioma "adivinando" por palabras
+ * sueltas, que produciría los mismos falsos positivos que ya corregimos.
+ */
+export function detectSpanishSignal(html: string, finalUrl: string): string | null {
+  const $ = cheerio.load(html);
+
+  const htmlLang = ($("html").attr("lang") ?? "").trim().toLowerCase();
+  if (/^es\b|^es-/.test(htmlLang)) return "sitio declarado en español (lang)";
+
+  const hasSpanishAlternate = $('link[rel="alternate"][hreflang]')
+    .toArray()
+    .some((el) => /^es\b|^es-/i.test($(el).attr("hreflang") ?? ""));
+  if (hasSpanishAlternate) return "sitio con versión en español (hreflang)";
+
+  const ogLocale = ($('meta[property="og:locale"], meta[property="og:locale:alternate"]')
+    .toArray()
+    .map((el) => $(el).attr("content") ?? "")
+    .find((v) => /^es[_-]/i.test(v)) ?? "").trim();
+  if (ogLocale) return "sitio con locale español (og:locale)";
+
+  // Enlace a una sección en español dentro del mismo sitio.
+  const selfHost = (() => {
+    try { return new URL(finalUrl).hostname; } catch { return ""; }
+  })();
+  const hasSpanishPath = $("a[href]").toArray().some((el) => {
+    const href = $(el).attr("href") ?? "";
+    try {
+      const u = new URL(href, finalUrl);
+      if (selfHost && u.hostname !== selfHost) return false;
+      return /(^|\/)(es|espanol|español)(\/|$)/i.test(u.pathname);
+    } catch {
+      return false;
+    }
+  });
+  return hasSpanishPath ? "sitio con sección en español (/es/)" : null;
+}
 
 /** Pure: detect tech + mobile/contact signals from raw HTML. Unit-tested. */
 export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, "reachable" | "httpStatus" | "robotsBlocked"> {
@@ -92,6 +140,7 @@ export function analyzeHtml(html: string, finalUrl: string): Omit<CheerioAudit, 
     publicPhone,
     technologies: [...technologies],
     socialProfiles,
+    spanishSignal: detectSpanishSignal(html, finalUrl),
   };
 }
 
@@ -107,6 +156,7 @@ const EMPTY: CheerioAudit = {
   technologies: [],
   socialProfiles: {},
   robotsBlocked: false,
+  spanishSignal: null,
 };
 
 async function fetchPublicHomepage(initialUrl: string) {

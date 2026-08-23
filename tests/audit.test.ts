@@ -25,6 +25,33 @@ describe("analyzeHtml", () => {
     expect(r.hasHttps).toBe(false);
   });
 
+  // Señal latina v2: atrapa al negocio de dueño latino con nombre en inglés
+  // pero web bilingüe, que la detección por nombre comercial pierde.
+  it("detecta el sitio declarado en español por atributo lang", () => {
+    expect(analyzeHtml(`<html lang="es-MX"><body>Taller</body></html>`, "https://x.com").spanishSignal)
+      .toBe("sitio declarado en español (lang)");
+    expect(analyzeHtml(`<html lang="en"><body>Shop</body></html>`, "https://x.com").spanishSignal).toBeNull();
+  });
+
+  it("detecta versión en español por hreflang y og:locale", () => {
+    const hreflang = `<html lang="en"><head><link rel="alternate" hreflang="es" href="https://x.com/es/"></head></html>`;
+    expect(analyzeHtml(hreflang, "https://x.com").spanishSignal).toBe("sitio con versión en español (hreflang)");
+    const og = `<html lang="en"><head><meta property="og:locale:alternate" content="es_US"></head></html>`;
+    expect(analyzeHtml(og, "https://x.com").spanishSignal).toBe("sitio con locale español (og:locale)");
+  });
+
+  it("detecta una sección /es/ del mismo sitio, ignorando enlaces externos", () => {
+    const own = `<html lang="en"><body><a href="/es/servicios">Español</a></body></html>`;
+    expect(analyzeHtml(own, "https://mikesauto.com").spanishSignal).toBe("sitio con sección en español (/es/)");
+    const external = `<html lang="en"><body><a href="https://otrositio.com/es/">Español</a></body></html>`;
+    expect(analyzeHtml(external, "https://mikesauto.com").spanishSignal).toBeNull();
+  });
+
+  it("no marca un sitio en inglés sin ninguna evidencia de idioma", () => {
+    const html = `<html lang="en-US"><body><a href="/services">Services</a><p>Best tacos in town</p></body></html>`;
+    expect(analyzeHtml(html, "https://x.com").spanishSignal).toBeNull();
+  });
+
   it("extracts a public telephone link from the official website", () => {
     const html = `<html><body><a href="tel:%2B1-214-555-0100">Call us</a></body></html>`;
     const r = analyzeHtml(html, "https://example.com");

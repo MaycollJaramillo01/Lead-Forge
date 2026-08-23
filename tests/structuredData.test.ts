@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  extractChamberCategoryUrls,
   extractHCardBusinesses,
   extractJsonLdBusinesses,
   extractMicrodataBusinesses,
@@ -179,6 +180,41 @@ describe("extractMicrodataBusinesses", () => {
 
   it("returns [] when the page has no microdata", () => {
     expect(extractMicrodataBusinesses("<html><body>plain page</body></html>", "https://example.com")).toEqual([]);
+  });
+});
+
+describe("extractChamberCategoryUrls", () => {
+  // Fragmento del índice real de una cámara GrowthZone: ambos formatos de
+  // path conviven en la plataforma (con y sin guion).
+  const INDEX_HTML = `<div class="gz-cards">
+    <a href="/member-directory/Search/agriculture-164848">Agriculture</a>
+    <a href="/member-directory/Search/arts-culture-164847?cid=999">Arts (subcategoría)</a>
+    <a href="/memberdirectory/Search/automotive-marine-576820">Automotive</a>
+    <a href="/member-directory/Details/algun-negocio-123">Ficha suelta, no es categoría</a>
+    <a href="/eventos">Otra sección</a>
+  </div>`;
+
+  it("extrae las URLs de categoría de ambos formatos de path", () => {
+    const urls = extractChamberCategoryUrls(INDEX_HTML, "https://camara.growthzoneapp.com/member-directory");
+    expect(urls).toContain("https://camara.growthzoneapp.com/member-directory/Search/agriculture-164848");
+    expect(urls).toContain("https://camara.growthzoneapp.com/memberdirectory/Search/automotive-marine-576820");
+  });
+
+  it("descarta fichas individuales y secciones que no son categorías", () => {
+    const urls = extractChamberCategoryUrls(INDEX_HTML, "https://camara.growthzoneapp.com/member-directory");
+    expect(urls.some((u) => u.includes("/Details/"))).toBe(false);
+    expect(urls.some((u) => u.includes("/eventos"))).toBe(false);
+  });
+
+  it("quita el querystring para no repetir la misma categoría por subcategoría", () => {
+    const urls = extractChamberCategoryUrls(INDEX_HTML, "https://camara.growthzoneapp.com/member-directory");
+    expect(urls.every((u) => !u.includes("?"))).toBe(true);
+    // arts-culture aparece una sola vez pese al ?cid
+    expect(urls.filter((u) => u.includes("arts-culture")).length).toBe(1);
+  });
+
+  it("devuelve [] cuando la página no es un directorio de cámara", () => {
+    expect(extractChamberCategoryUrls("<html><body>nada</body></html>", "https://x.com")).toEqual([]);
   });
 });
 

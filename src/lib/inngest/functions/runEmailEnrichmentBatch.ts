@@ -1,10 +1,21 @@
 import { listWorkspaceShares, splitHunterShares } from "@/lib/budget/hunter";
 import { runEmailEnrichmentBatch as processBatch } from "@/lib/email-enrichment/batch";
+import { runPhoneBackfill } from "@/lib/enrichment/phoneBackfill";
 import { inngest } from "../client";
 
 const SCHEDULED_BATCH_SIZE = Math.max(
   1,
   Math.min(500, Number(process.env.EMAIL_ENRICHMENT_DAILY_LIMIT ?? "67")),
+);
+
+/**
+ * Cuántos sitios se auditan por corrida para recuperar teléfono. Cada
+ * auditoría llama PageSpeed, así que este número es el que decide cuánto
+ * tarda el cron. En 0 se apaga.
+ */
+const PHONE_BACKFILL_SIZE = Math.max(
+  0,
+  Math.min(500, Number(process.env.PHONE_BACKFILL_DAILY_LIMIT ?? "100")),
 );
 
 export const runEmailEnrichmentBatch = inngest.createFunction(
@@ -19,17 +30,16 @@ export const runEmailEnrichmentBatch = inngest.createFunction(
     { cron: "15 5 * * *" },
   ],
   async ({ event, step }) => {
-    const limit = event?.name === "email/enrichment.batch.requested"
-      ? event.data.limit
-      : SCHEDULED_BATCH_SIZE;
+    const requested = event?.name === "email/enrichment.batch.requested";
+    const limit = requested ? event.data.limit : SCHEDULED_BATCH_SIZE;
 
     // Un evento puede apuntar a una sola subcuenta; el cron recorre todas.
-    const requested = event?.name === "email/enrichment.batch.requested"
-      ? typeof event.data.workspaceId === "string" ? event.data.workspaceId : null
+    const requestedWorkspace = requested && typeof event.data.workspaceId === "string"
+      ? event.data.workspaceId
       : null;
     const workspaces = await step.run("select-workspaces", listWorkspaceShares);
-    const targets = requested
-      ? workspaces.filter((workspace) => workspace.id === requested)
+    const targets = requestedWorkspace
+      ? workspaces.filter((workspace) => workspace.id === requestedWorkspace)
       : workspaces;
     if (!targets.length) return { workspaces: [] };
 
@@ -62,6 +72,15 @@ export const runEmailEnrichmentBatch = inngest.createFunction(
         ...summary,
       });
     }
-    return { limit, workspaces: results };
+
+    // La recuperación de teléfono va como paso de esta función y no como
+    // función Inngest propia: el plan admite 5 y la validación es todo-o-nada
+    // (ver el aviso en runScrapeTask.ts). Solo en la corrida programada, para
+    // que un pedido manual de email no arrastre auditorías.
+    if (requested || PHONE_BACKFILL_SIZE === 0) return { limit, workspaces: results };
+    const phones = await step.run("backfill-phones-from-websites", () =>
+      runPhoneBackfill(PHONE_BACKFILL_SIZE),
+    );
+    return { limit, workspaces: results, phones };
   },
 );

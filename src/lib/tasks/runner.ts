@@ -344,10 +344,13 @@ async function auditDiscoveredLeads(
     const audit = auditByKey.get(lead.dedupeKey) ?? null;
     const websitePhone = !lead.normalizedPhone ? audit?.publicPhone : null;
     const raw = websitePhone ? { ...lead.raw, phone: websitePhone } : lead.raw;
+    // Señal latina v2: si el nombre no la delató pero el sitio sí atiende en
+    // español, vale igual — es justamente el "Mike's Auto Repair" de dueño
+    // latino con web bilingüe que la detección por nombre pierde.
     return prepareLead(
       raw,
       audit,
-      lead.latinoSignal,
+      lead.latinoSignal ?? audit?.spanishSignal ?? null,
       websitePhone ? "official_website" : lead.phoneSource,
     );
   });

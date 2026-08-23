@@ -644,6 +644,52 @@ El fix es auto-hostear con extractos por país (US+CA+GB) —
 `docs/overpass-self-hosting.md` tiene la guía, actualizada con la variante
 económica (Oracle ARM) y sus dos trampas verificadas.
 
+### 10.8. Mejoras de segunda ronda ✅ implementadas
+
+Tres mejoras estratégicas más allá de las 10 originales:
+
+**Escalar el motor de cámaras** (respuesta a "fuente única fuera de EE. UU.").
+El cuello no era el motor sino las fuentes: había una sola cámara sembrada.
+Ahora `structuredData` acepta un seed de tipo `chamberHost` que **descubre
+solo las categorías** de esa cámara desde su índice. Sembrar una cámara pasó
+de listar decenas de URLs a escribir un nombre de host. Verificado en vivo:
+Michigan West Coast 34 categorías, Council Bluffs 19, primera categoría con 12
+negocios y 12 teléfonos. Con +3.000 cámaras sobre la misma plantilla —
+canadienses incluidas— este es el camino real para dejar de depender solo de
+Overpass fuera de EE. UU.
+
+**Desacoplar el enriquecimiento** (`src/lib/enrichment/phoneBackfill.ts`). La
+recuperación de teléfonos dejó de ser un script manual y corre como paso del
+cron diario de enriquecimiento, con `PHONE_BACKFILL_DAILY_LIMIT`. El script
+manual quedó como atajo y comparte el mismo módulo, así que no hay dos
+implementaciones. Esto convierte el stock británico ya capturado en llamables
+sin capturar un lead más — medido: 24% de los sitios auditados devuelven
+teléfono. No es función Inngest propia por el tope de 5 del plan.
+
+**Señal latina v2 con evidencia del sitio** (`detectSpanishSignal`). La
+auditoría ya descargaba el sitio; ahora detecta `lang="es"`, `hreflang`,
+`og:locale` y secciones `/es/` propias. Atrapa el caso que el documento
+admitía perder: el negocio de dueño latino con nombre en inglés y web
+bilingüe. Solo mira marcado explícito de idioma — no adivina por palabras
+sueltas, que reintroduciría los falsos positivos ya corregidos. Verificado
+contra sitios reales: Telemundo y gob.mx por `lang`, **Home Depot por
+`hreflang`** (justo el caso "nombre en inglés, web bilingüe"), y BBC sin
+falso positivo.
+
+### 10.9. Lo que sigue pendiente de esa lista
+
+- **Importación masiva como método de primera clase**: cacería sistemática de
+  portales CKAN/Socrata/Opendatasoft con columna de teléfono (Chicago,
+  Seattle, estado de Washington). El motor ya está; faltan las fuentes.
+- **Equivalentes británicos parciales**: Companies House (bulk gratuito,
+  confirma operación, códigos SIC) y la API de Food Hygiene Ratings de la FSA.
+  Ninguna trae teléfono — eso lo cubre el backfill de arriba.
+- **Cerrar el lazo del scoring con resultados reales** (contactado, rebotado,
+  convertido por fuente/mercado/industria). Es la única mejora que compone
+  valor con el tiempo, y hoy el score es estático y el Census ZBP sigue
+  huérfano.
+- **INSERT por lotes** en vez de uno por lead.
+
 ### 10.7. Pregunta estratégica abierta: ¿franquiciado = cadena?
 
 El filtro de cadenas descarta franquiciados. Un franquiciado mono-local de

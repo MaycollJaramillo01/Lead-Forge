@@ -87,8 +87,32 @@ selector CSS por sitio (eso es lo que hace `extractMicrodataBusinesses`,
 verificado con HTML real de la Cámara de Comercio de San Antonio, que ya está
 en `LATINO_CONSTRUCTION_MARKETS`).
 
-San Antonio ya viene incluida por defecto (`DEFAULT_STRUCTURED_DATA_SOURCES`
-en el código) — `STRUCTURED_DATA_SOURCES` es para sumar más ciudades encima:
+### Sembrar una cámara entera con una línea (`chamberHost`)
+
+Es la vía recomendada y la que hace escalable el método. En vez de listar cada
+URL de categoría a mano, se da el **host** de la cámara y sus categorías se
+descubren solas desde su propio índice:
+
+```
+STRUCTURED_DATA_SOURCES=[
+  {"chamberHost": "micamara.growthzoneapp.com", "city": "Mi Ciudad", "state": "XX"}
+]
+```
+
+Verificado en vivo: Michigan West Coast expone 34 categorías, Council Bluffs
+19, y la primera categoría probada devolvió 12 negocios — los 12 con teléfono.
+Como GrowthZone/ChamberMaster corre +3.000 cámaras con la misma plantilla
+(incluidas canadienses), esto es lo que permite salir de depender de una sola
+fuente fuera de EE. UU.: cada cámara nueva cuesta una línea, no un desarrollo.
+
+Para encontrar el host de una cámara: buscar su directorio de socios; si la URL
+es `algo.growthzoneapp.com`, ese `algo.growthzoneapp.com` es el host. El path
+del índice varía (`/member-directory` o `/memberdirectory`) y el código prueba
+ambos, así que no hace falta averiguarlo.
+
+San Antonio, Michigan West Coast y Council Bluffs ya vienen por defecto
+(`DEFAULT_STRUCTURED_DATA_SOURCES` en el código) — `STRUCTURED_DATA_SOURCES`
+suma más encima:
 
 ```
 STRUCTURED_DATA_SOURCES=[

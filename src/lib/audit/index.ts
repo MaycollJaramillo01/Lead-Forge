@@ -22,6 +22,8 @@ export interface AuditResult {
   techStack: Record<string, unknown> | null;
   socialProfiles?: SocialProfiles;
   publicPhone: string | null;
+  /** Evidencia de que el sitio atiende en español (señal latina v2). */
+  spanishSignal?: string | null;
   auditSource: string;
 }
 
@@ -42,6 +44,7 @@ const NO_WEBSITE: AuditResult = {
   techStack: null,
   socialProfiles: {},
   publicPhone: null,
+  spanishSignal: null,
   auditSource: "none",
 };
 
@@ -91,6 +94,7 @@ export async function runAudit(website: string | null | undefined): Promise<Audi
     },
     socialProfiles: cheerioRes.socialProfiles,
     publicPhone: cheerioRes.publicPhone,
+    spanishSignal: cheerioRes.spanishSignal,
     auditSource: sources.join("+"),
   };
 }
