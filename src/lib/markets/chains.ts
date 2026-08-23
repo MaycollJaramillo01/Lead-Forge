@@ -68,6 +68,18 @@ const CHAIN_NAMES: string[] = [
   "benjamin franklin plumbing", "aire serv", "molly maid", "merry maids",
   "two men and a truck", "college hunks hauling junk", "1 800 got junk",
   "terminix", "orkin", "trugreen", "lawn doctor",
+  // Franquicias de oficios. Se colaron 84 en el barrido de framing/painting/
+  // landscaping del 2026-08-23 (solo CertaPro puso 17): Google Places las
+  // devuelve una vez por territorio de franquicia, así que una sola marca
+  // ausente de esta lista ensucia decenas de plazas. Sin `brand` en Places,
+  // el nombre es la única señal. "paul davis" va con "restoration" a
+  // propósito: a secas se comería a cualquier PyME que lleve el nombre de su
+  // dueño.
+  "certapro", "certapro painters", "five star painting", "360 painting",
+  "fresh coat painters", "wow 1 day painting", "college pro",
+  "brightview", "brightview landscapes", "siteone", "siteone landscape supply",
+  "weed man", "the grounds guys", "u s lawns", "mosquito joe",
+  "paul davis restoration", "handyman connection", "ace handyman services",
   // Hotels
   "holiday inn", "hampton inn", "marriott", "hilton", "hyatt", "sheraton",
   "best western", "comfort inn", "quality inn", "days inn", "super 8",
