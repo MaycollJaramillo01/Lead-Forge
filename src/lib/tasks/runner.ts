@@ -174,7 +174,7 @@ export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
  * plumbing 1,5 — contra restaurants 281 y beauty 68.
  */
 const OSM_BLIND_INDUSTRIES = new Set([
-  "roofing", "hvac", "plumbing", "painting", "flooring", "remodeling",
+  "roofing", "hvac", "plumbing", "painting", "flooring", "remodeling", "framing",
   "landscaping", "contractors", "cleaning", "junk_car_removal",
   "moving_hauling", "tax_prep", "money_services",
 ]);
@@ -268,12 +268,6 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
       ),
     });
   }
-  // Ver shouldFailDiscovery: cero leads CON una fuente caída no es un mercado
-  // vacío, es una fuente que no respondió.
-  if (shouldFailDiscovery(successful.length, failures.length)) {
-    throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
-  }
-
   // Refuerzo con Google Places SOLO donde OSM es ciego. Medido: craft=roofer
   // tiene 5.944 objetos en todo el planeta, así que en EE. UU. los oficios no
   // están mapeados y la tarea cierra en ~0 por más que se afine la consulta.
@@ -297,6 +291,18 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
         error: error instanceof Error ? error.message : String(error),
       });
     }
+  }
+
+  // Ver shouldFailDiscovery: cero leads CON una fuente caída no es un mercado
+  // vacío, es una fuente que no respondió.
+  //
+  // Va DESPUÉS del refuerzo a propósito. Estaba antes, y entonces una tarea de
+  // oficio en la que Overpass devolvía 500 (medido: la consulta amplia sobre
+  // una ciudad grande los devuelve la mitad de las veces) estallaba sin llegar
+  // nunca a Places — el refuerzo se saltaba justo en el caso para el que
+  // existe, el de quedarse sin ninguna otra fuente.
+  if (shouldFailDiscovery(successful.length, failures.length)) {
+    throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
   }
 
   return successful;

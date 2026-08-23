@@ -166,6 +166,29 @@ describe("parseOverpassResponse", () => {
       "Spotless Window Valeting",
     ]);
   });
+
+  // framing no tiene etiqueta específica propia (craft=carpenter ya es de
+  // remodeling y cubre al carpintero de muebles), así que TODO pasa por el
+  // nombre: sin ese filtro, la consulta amplia devolvería cada oficina.
+  it("framing: solo entra lo que el nombre sostiene como estructura de obra", () => {
+    const leads = parseOverpassResponse(
+      {
+        elements: [
+          { type: "node", id: 1, lat: 1, lon: 1, tags: { name: "Hermanos Framing LLC", office: "company" } },
+          { type: "node", id: 2, lat: 1, lon: 1, tags: { name: "Lone Star Truss Co", shop: "trade" } },
+          { type: "node", id: 3, lat: 1, lon: 1, tags: { name: "Estructuras Morales", office: "company" } },
+          { type: "node", id: 4, lat: 1, lon: 1, tags: { name: "Wells Fargo", office: "company" } },
+          { type: "node", id: 5, lat: 1, lon: 1, tags: { name: "Village Cabinet Makers", craft: "carpenter" } },
+        ],
+      },
+      "framing",
+    );
+    expect(leads.map((l) => l.business_name)).toEqual([
+      "Hermanos Framing LLC",
+      "Lone Star Truss Co",
+      "Estructuras Morales",
+    ]);
+  });
 });
 
 /**

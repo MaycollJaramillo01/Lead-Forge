@@ -25,6 +25,10 @@ const SPANISH_INDUSTRY: Record<string, string> = {
   hvac: "aire acondicionado y calefaccion",
   plumbing: "plomeros",
   painting: "pintores de casas",
+  // Medido 2026-08-23 en Los Angeles: "contratistas de framing" devuelve 13
+  // resultados y "carpinteria de obra y estructuras de madera" devuelve 1.
+  // El termino del oficio se usa en ingles aun hablando espanol.
+  framing: "contratistas de framing",
   landscaping: "jardineria y paisajismo",
   cleaning: "limpieza de casas",
   flooring: "instalacion de pisos",

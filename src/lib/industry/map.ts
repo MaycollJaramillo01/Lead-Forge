@@ -81,6 +81,21 @@ export const INDUSTRIES: IndustryDef[] = [
     ],
   },
   {
+    slug: "framing",
+    name: "Framing",
+    naics: "238130",
+    // Sin etiqueta específica a propósito: `craft=carpenter` ya es de
+    // remodeling y cubre al carpintero de muebles igual que al de obra, así
+    // que tomarla como específica saltaría el chequeo de nombre y marcaría
+    // como framing a cualquier carpintería. Acá TODO pasa por nameHints.
+    osm: [],
+    broadOsm: [{ k: "office", v: "company" }, { k: "craft" }, { k: "shop", v: "trade" }],
+    nameHints: [
+      "framing", "framer", "framers", "truss", "rough carpentry",
+      "wood frame", "estructuras", "armazon",
+    ],
+  },
+  {
     slug: "landscaping",
     name: "Landscaping",
     naics: "561730",
