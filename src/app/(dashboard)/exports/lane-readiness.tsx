@@ -16,13 +16,11 @@ function LaneCard({
 }) {
   const blocked = lane.blockers.reduce((sum, blocker) => sum + blocker.count, 0);
   return (
-    <article className="card p-5 sm:p-6">
+    <article className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
-            <Icon className="h-5 w-5" strokeWidth={1.7} />
-          </span>
-          <h3 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h3>
+          <Icon className="h-4 w-4 text-primary" strokeWidth={1.7} />
+          <h3 className="mt-3 text-sm font-semibold">{title}</h3>
           <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         </div>
         <div className="text-right">
@@ -71,7 +69,7 @@ export function LaneReadinessPanel({ readiness }: { readiness: OutreachReadiness
           {numberFormat.format(readiness.totalLeads)} leads en la base
         </p>
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="data-panel mt-4 grid divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
         <LaneCard
           title="Campaña de llamadas"
           subtitle="Teléfono E.164, DNC clear y zona horaria."

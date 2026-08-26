@@ -112,18 +112,18 @@ export function NicheForm({ country }: { country: SearchCountry }) {
         /></label>
       </div>
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="data-panel mt-6 divide-y divide-border">
         {NICHES.map((n) => {
           const r = results[n.slug];
           const isRunning = r?.status === "running" || r?.status === "queued";
           const isDone = r?.status === "done";
           const isError = r?.status === "error";
           return (
-            <div key={n.slug} className="card flex min-h-24 flex-col items-start justify-between gap-3 p-4 text-sm">
-              <button type="button" onClick={() => launchNiche(n.slug)} disabled={isRunning || !hasLocation} className="w-full text-left disabled:opacity-40">
+            <div key={n.slug} className="flex min-h-14 items-center justify-between gap-4 p-3 text-sm">
+              <button type="button" onClick={() => launchNiche(n.slug)} disabled={isRunning || !hasLocation} className="min-w-0 flex-1 text-left disabled:opacity-40">
                 <span className="font-display text-base tracking-[-0.02em]">{n.label}</span>
               </button>
-              {isRunning && (
+              <div className="shrink-0">{isRunning && (
                 <span className="text-xs text-muted-foreground">{r?.status === "queued" ? "En cola…" : "Analizando…"}</span>
               )}
               {isDone && (
@@ -131,7 +131,7 @@ export function NicheForm({ country }: { country: SearchCountry }) {
                   {r.count} leads encontrados
                 </a>
               )}
-              {isError && <span className="text-xs text-danger">Error al ejecutar</span>}
+              {isError && <span className="text-xs text-danger">Error al ejecutar</span>}</div>
             </div>
           );
         })}

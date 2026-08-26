@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   XCircle,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
@@ -225,10 +224,10 @@ function MetricCard({
   label: string;
   value: number;
   detail: string;
-  icon: typeof Sparkles;
+  icon: typeof DatabaseZap;
 }) {
   return (
-    <article className="rounded-xl border border-white/[0.08] bg-black/20 p-4">
+    <article className="border-l border-white/[0.08] p-4 first:border-l-0">
       <div className="flex items-center justify-between gap-3">
         <p className="text-2xs font-semibold uppercase tracking-[0.1em] text-ink-muted">{label}</p>
         <Icon className="h-4 w-4 text-accent" strokeWidth={1.7} />
@@ -515,7 +514,7 @@ export function SmartleadExportButton() {
         {dashboard ? (
           <>
             <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
-              <article className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-raised p-5 sm:p-6">
+              <article className="relative overflow-hidden rounded-lg border border-white/[0.08] bg-ink-raised p-5 sm:p-6">
                 <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-accent/[0.08] blur-2xl" />
                 <div className="relative flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
                   <div>
@@ -559,7 +558,7 @@ export function SmartleadExportButton() {
               </article>
 
               <div className="grid grid-cols-2 gap-4">
-                <MetricCard label="Enriquecidos" value={dashboard.totals.enriched24h} detail="últimas 24 horas" icon={Sparkles} />
+                <MetricCard label="Enriquecidos" value={dashboard.totals.enriched24h} detail="últimas 24 horas" icon={DatabaseZap} />
                 <MetricCard label="En Smartlead" value={dashboard.totals.sent24h} detail="últimas 24 horas" icon={Send} />
                 <MetricCard label="Pendientes" value={dashboard.totals.pendingLeads} detail="por enriquecer" icon={DatabaseZap} />
                 <MetricCard label="Fallidos" value={dashboard.totals.failed24h} detail="últimas 24 horas" icon={XCircle} />
@@ -574,7 +573,7 @@ export function SmartleadExportButton() {
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {[
                   { label: "Pendientes", value: dashboard.totals.pendingLeads, icon: DatabaseZap },
-                  { label: "Enriqueciendo", value: dashboard.totals.enrichingNow, icon: Sparkles },
+                  { label: "Enriqueciendo", value: dashboard.totals.enrichingNow, icon: DatabaseZap },
                   { label: "Listos para enviar", value: dashboard.totals.readyToSend, icon: ShieldCheck },
                   { label: "En cola", value: dashboard.queue.queuedLeads, icon: Clock3 },
                   { label: "Enviados · 24h", value: dashboard.totals.sent24h, icon: CheckCircle2 },
@@ -606,7 +605,7 @@ export function SmartleadExportButton() {
                 </div>
               </article>
 
-              <form className="rounded-2xl border border-white/[0.08] bg-ink-raised p-5 sm:p-6" onSubmit={queueSync}>
+              <form className="rounded-lg border border-white/[0.08] bg-ink-raised p-5 sm:p-6" onSubmit={queueSync}>
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-white">Enviar desde inventario</p>

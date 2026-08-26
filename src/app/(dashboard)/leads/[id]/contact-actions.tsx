@@ -47,8 +47,8 @@ export function ContactActions({
   }
 
   return (
-    <div className="mt-6 grid gap-3 border-t border-border pt-5 sm:grid-cols-2">
-      <div className="card-sunken p-4">
+    <div className="mt-6 grid border-y border-border sm:grid-cols-2">
+      <div className="border-b border-border p-4 sm:border-b-0 sm:border-r">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Mail className="h-4 w-4 text-primary" /> Correo público
         </div>
@@ -78,7 +78,7 @@ export function ContactActions({
         {message && <p className="mt-3 text-xs leading-5 text-muted-foreground">{message}</p>}
       </div>
 
-      <div className="card-sunken p-4">
+      <div className="p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <MessageCircle className="h-4 w-4 text-primary" /> WhatsApp
         </div>

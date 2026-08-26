@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { neon } from "@neondatabase/serverless";
-import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, Languages, List, Search, Target, TriangleAlert, UsersRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Filter, Grid2X2, Languages, List, Search, X } from "lucide-react";
 import { LeadListClient, type LeadListItem } from "./lead-list-client";
 import { getWorkspaceId } from "@/lib/security/session";
 import type { LeadPriority } from "@/lib/lead-enrichment";
 import { LEAD_LANGUAGE_SELECT_SQL, SPANISH_LANGUAGE_SIGNAL_SQL, leadLanguageConditionSql, type LeadLanguageFilter } from "@/lib/leads/language";
 import { WorkflowProgress } from "@/components/workflow-progress";
+import { EmptyState } from "@/components/operational-state";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   let taskJoin = "";
   let nameSelect = "l.name";
   let phoneSelect = "l.phone";
+  let sourceSelect = "l.source";
+  let createdAtSelect = "l.created_at";
 
   const state = one(sp.state);
   const zip = one(sp.zip);
@@ -88,6 +91,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     values.push(task);
     nameSelect = "selected_tl.business_name_snapshot";
     phoneSelect = "selected_tl.phone_snapshot";
+    sourceSelect = "COALESCE(selected_tl.source_snapshot, l.source)";
+    createdAtSelect = "selected_tl.captured_at";
   }
 
   // Keep the language totals scoped to every other active filter so the
@@ -114,6 +119,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
              l.email_verification_status, l.dnc_status, l.rating, l.reviews_count,
              l.page_speed_score, l.has_ssl, l.tech_stack, l.pain_score, l.pain_signals,
              l.recommended_service, l.priority, l.enrichment_status,
+             ${sourceSelect} AS source, ${createdAtSelect} AS created_at,
              ${LEAD_LANGUAGE_SELECT_SQL} AS language
       FROM leads l ${taskJoin} ${where}
       ORDER BY ${sortColumn} ${direction} NULLS LAST, l.id DESC
@@ -162,6 +168,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     priority: priorityOf(row.priority),
     enrichment_status: ["pending", "processing", "completed", "failed"].includes(String(row.enrichment_status)) ? row.enrichment_status as LeadListItem["enrichment_status"] : "pending",
     language: row.language === "es" ? "es" : "en",
+    source: row.source ? String(row.source) : null,
+    created_at: row.created_at ? String(row.created_at) : null,
   }));
   const stats = statsRows[0] ?? { total: 0, average_pain: 0, critical: 0 };
   const total = Number(stats.total ?? 0);
@@ -184,37 +192,41 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   });
   const detailQuery = task ? `?task=${encodeURIComponent(task)}` : "";
 
+  const activeFilters: Array<{ label: string; clear: Record<string, string | undefined> }> = [];
+  if (category) activeFilters.push({ label: `Categoría: ${category}`, clear: { category: undefined, industry: undefined } });
+  if (location) activeFilters.push({ label: `Ubicación: ${location}`, clear: { location: undefined } });
+  if (service) activeFilters.push({ label: `Servicio: ${service}`, clear: { service: undefined } });
+  if (task) activeFilters.push({ label: "Búsqueda de origen", clear: { task: undefined } });
+  if (minPainScore > 0) activeFilters.push({ label: `Score ≥ ${minPainScore}`, clear: { minPainScore: undefined } });
+  if (channel !== "all") activeFilters.push({ label: `Canal: ${channel}`, clear: { channel: undefined } });
+  if (one(sp.hasWebsite)) activeFilters.push({ label: one(sp.hasWebsite) === "true" ? "Con web" : "Sin web", clear: { hasWebsite: undefined } });
+  if (one(sp.hasSsl)) activeFilters.push({ label: one(sp.hasSsl) === "true" ? "Con SSL" : "Sin SSL", clear: { hasSsl: undefined } });
+  if (priorities.length) activeFilters.push({ label: `Prioridad: ${priorities.join(", ")}`, clear: { priority: undefined } });
+
   return (
     <div className="space-y-5">
-      <header className="relative overflow-hidden rounded-2xl border border-border bg-surface px-5 py-6 sm:px-7 sm:py-7">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-primary/10 blur-3xl" aria-hidden="true" />
-        <div className="relative flex flex-wrap items-end justify-between gap-5">
-          <div>
-          <p className="eyebrow">Paso 2 · Priorizar</p>
-          <h1 className="page-title mt-2 text-balance">Encuentra los leads que vale la pena contactar.</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Filtra por idioma y señales digitales, compara prioridades y abre el detalle antes de activar una campaña.
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+          <div className="max-w-3xl">
+          <p className="eyebrow">Intelligence workspace · Lead Explorer</p>
+          <h1 className="page-title mt-2 text-balance">Decide qué negocios merecen atención.</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-text-secondary">
+            Cruza señales, disponibilidad de contacto y contexto comercial sin abandonar la lista.
           </p>
           </div>
           <a href={`/api/leads/export?${exportParams}`} className="btn-secondary shrink-0">
             <Download className="h-4 w-4" strokeWidth={1.8} /> Exportar resultados
           </a>
-        </div>
       </header>
 
       <WorkflowProgress current="prioritize" />
 
-      <section className="grid gap-4 rounded-2xl border border-border bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-4" aria-labelledby="language-filter-title">
-        <div className="flex items-start gap-3 px-1">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-            <Languages className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
-          </span>
-          <div>
-            <h2 id="language-filter-title" className="text-sm font-semibold">Idioma del lead</h2>
-            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">El español se detecta por señales públicas; el resto se agrupa como inglés.</p>
-          </div>
-        </div>
-        <nav className="grid grid-cols-3 rounded-xl bg-surface-sunken p-1" aria-label="Filtrar leads por idioma">
+      <section id="scoring" className="data-panel grid gap-0 overflow-hidden lg:grid-cols-[repeat(3,minmax(120px,0.6fr))_minmax(360px,1.4fr)]" aria-label="Lectura del conjunto filtrado">
+        <Metric label="Resultados" value={total} />
+        <Metric label="Score promedio" value={Number(stats.average_pain ?? 0)} suffix="/100" />
+        <Metric label="Prioridad crítica" value={Number(stats.critical ?? 0)} danger />
+        <div className="border-t border-border p-3 lg:border-l lg:border-t-0">
+          <div className="mb-2 flex items-center gap-2"><Languages className="h-3.5 w-3.5 text-primary" aria-hidden="true" /><h2 className="eyebrow-muted">Idioma detectado</h2></div>
+        <nav className="grid grid-cols-3 border border-border bg-surface-sunken p-0.5" aria-label="Filtrar leads por idioma">
           {([
             ["all", "Todos", spanishCount + englishCount],
             ["es", "Español", spanishCount],
@@ -226,22 +238,17 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 key={value}
                 href={queryHref(sp, { language: value === "all" ? undefined : value, page: "1" })}
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-all duration-fast ${active ? "bg-surface text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                className={`flex min-h-8 items-center justify-center gap-2 rounded-sm px-2 text-xs font-semibold transition-colors duration-fast ${active ? "bg-primary-soft text-primary" : "text-text-tertiary hover:text-foreground"}`}
               >
                 {label}<span className="font-mono text-2xs tabular-nums opacity-65">{count}</span>
               </Link>
             );
           })}
         </nav>
+        </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-3" aria-label="Resumen de leads">
-        <StatCard icon={UsersRound} label="Leads filtrados" value={total} />
-        <StatCard icon={Target} label="Pain score promedio" value={Number(stats.average_pain ?? 0)} suffix="/100" />
-        <StatCard icon={TriangleAlert} label="Críticos" value={Number(stats.critical ?? 0)} danger />
-      </section>
-
-      <details open={advancedFilterCount > 0} className="card group p-4 sm:p-5">
+      <details open={advancedFilterCount > 0} className="data-panel group p-3 sm:p-4">
         <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold">
           <span className="flex items-center gap-2"><Filter className="h-4 w-4 text-primary" strokeWidth={1.8} /> Más filtros {advancedFilterCount > 0 && <span className="badge-primary">{advancedFilterCount} activos</span>}</span>
           <span className="text-xs font-normal text-muted-foreground group-open:hidden">Abrir</span>
@@ -280,6 +287,18 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         </form>
       </details>
 
+      {activeFilters.length > 0 && (
+        <section className="flex flex-wrap items-center gap-2" aria-label="Filtros activos">
+          <span className="eyebrow-muted mr-1">Filtros activos</span>
+          {activeFilters.map((filter) => (
+            <Link key={filter.label} href={queryHref(sp, { ...filter.clear, page: "1" })} className="badge-neutral min-h-7 hover:border-primary/45 hover:text-primary">
+              {filter.label}<X className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          ))}
+          <Link href="/leads" className="text-xs font-semibold text-primary hover:text-primary-hover">Limpiar todo</Link>
+        </section>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           <strong className="font-mono text-base text-foreground">{total}</strong> resultados · página {page} de {totalPages}
@@ -293,13 +312,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       {leads.length ? (
         <LeadListClient initialLeads={leads} detailQuery={detailQuery} view={view} />
       ) : (
-        <section className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-border bg-surface/60 px-6 text-center">
-          <div>
-            <p className="section-title">No hay leads con estos filtros.</p>
-            <p className="mt-2 text-sm text-muted-foreground">Amplía el rango o inicia una búsqueda nueva.</p>
-            <Link href="/campaigns" className="btn-primary mt-5">Nueva búsqueda <ArrowRight className="h-4 w-4" /></Link>
-          </div>
-        </section>
+        <EmptyState
+          title="No hay leads con estos filtros"
+          description="Amplía el rango o inicia una búsqueda nueva para poblar este workspace."
+          action={<Link href="/campaigns" className="btn-primary">Nueva búsqueda <ArrowRight className="h-4 w-4" /></Link>}
+        />
       )}
 
       {totalPages > 1 && (
@@ -320,16 +337,11 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="block"><span className="label">{label}</span>{children}</label>;
 }
 
-function StatCard({ icon: Icon, label, value, suffix = "", danger = false }: { icon: typeof UsersRound; label: string; value: number; suffix?: string; danger?: boolean }) {
+function Metric({ label, value, suffix = "", danger = false }: { label: string; value: number; suffix?: string; danger?: boolean }) {
   return (
-    <article className="card flex items-center justify-between gap-3 p-4">
-      <div>
-        <p className="eyebrow-muted">{label}</p>
-        <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}{suffix}</p>
-      </div>
-      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
-        <Icon className="h-4 w-4" strokeWidth={1.8} />
-      </span>
+    <article className="border-b border-border p-3 last:border-b-0 sm:border-b-0 sm:border-r">
+      <p className="eyebrow-muted">{label}</p>
+      <p className={`mt-1 font-mono text-xl font-semibold tabular-nums ${danger ? "text-danger" : "text-foreground"}`}>{value}{suffix}</p>
     </article>
   );
 }

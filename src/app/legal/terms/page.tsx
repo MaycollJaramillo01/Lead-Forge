@@ -1,17 +1,17 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 
-export const metadata = { title: "Términos de uso · LeadForge" };
+export const metadata = { title: "Términos de uso · Lead Forge" };
 
 export default function TermsPage() {
   return (
     <main id="main-content" className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
-      <Link href="/login" aria-label="LeadForge — Inicio"><Logo markClassName="h-9 w-9" /></Link>
+      <Link href="/" aria-label="Lead Forge — Inicio"><Logo markClassName="h-9 w-9" /></Link>
       <div className="card mt-10 space-y-5 p-6 text-sm leading-7 sm:p-9">
       <p className="eyebrow">Legal / uso responsable</p>
       <h1 className="page-title">Términos de uso</h1>
       <p>
-        LeadForge es una herramienta interna de investigación comercial. El usuario
+        Lead Forge es una herramienta interna de investigación comercial. El usuario
         es responsable de utilizar los datos de contacto de forma lícita y de respetar
         solicitudes de no contacto y las leyes aplicables.
       </p>

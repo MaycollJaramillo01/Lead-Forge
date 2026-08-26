@@ -47,15 +47,15 @@ export function CampaignWorkspace({
   const activeTab = TABS.find((tab) => tab.id === active) ?? TABS[0];
 
   return (
-    <section className="card overflow-hidden">
+    <section className="data-panel overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-surface-sunken/50 px-4 py-4 sm:px-6">
         <div>
           <p className="eyebrow-muted">Paso 1</p>
           <div className="mt-1 flex items-center gap-2 text-sm font-semibold"><Globe2 className="h-4 w-4 text-primary" strokeWidth={1.8} /><span>Elige el país</span></div>
         </div>
-        <div className="inline-flex rounded-lg border border-border bg-surface p-1" role="radiogroup" aria-label="País de búsqueda">
+        <div className="inline-flex border border-border bg-surface p-0.5" role="radiogroup" aria-label="País de búsqueda">
           {(Object.keys(COUNTRY_UI) as SearchCountry[]).map((id) => (
-            <button key={id} type="button" role="radio" aria-checked={country === id} onClick={() => setCountry(id)} className={`min-h-8 rounded-md px-3.5 text-sm font-medium transition-colors duration-fast ${country === id ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}>{COUNTRY_UI[id].label}</button>
+            <button key={id} type="button" role="radio" aria-checked={country === id} onClick={() => setCountry(id)} className={`min-h-8 rounded-sm px-3.5 text-xs font-semibold transition-colors duration-fast ${country === id ? "bg-primary-soft text-primary" : "text-muted-foreground hover:text-foreground"}`}>{COUNTRY_UI[id].label}</button>
           ))}
         </div>
       </div>
@@ -78,13 +78,13 @@ export function CampaignWorkspace({
                   aria-controls={`search-panel-${tab.id}`}
                   aria-selected={selected}
                   onClick={() => setActive(tab.id)}
-                  className={`flex min-h-[4.5rem] items-start gap-3 rounded-xl border p-3 text-left transition-all duration-fast ${
+                  className={`flex min-h-[3.75rem] items-start gap-3 border-l-2 p-3 text-left transition-colors duration-fast ${
                     selected
-                      ? "border-primary/25 bg-primary-soft text-foreground"
-                      : "border-transparent text-muted-foreground hover:border-border hover:bg-surface"
+                      ? "border-primary bg-primary-soft text-foreground"
+                      : "border-transparent text-muted-foreground hover:bg-surface"
                   }`}
                 >
-                  <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
+                  <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-sm ${selected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
                     <tab.icon className="h-4 w-4" strokeWidth={1.8} />
                   </span>
                   <span>

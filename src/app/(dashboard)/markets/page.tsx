@@ -5,7 +5,7 @@ import { LATINO_CONSTRUCTION_MARKETS } from "@/lib/markets/latinoConstruction";
 export default function MarketsPage() {
   return (
     <div className="space-y-5">
-      <header className="grid gap-6 lg:grid-cols-[1fr_20rem] lg:items-end">
+      <header className="grid gap-6 border-b border-border pb-5 lg:grid-cols-[1fr_20rem] lg:items-end">
         <div>
           <p className="eyebrow">Mapa de prioridad</p>
           <h1 className="page-title mt-2 max-w-3xl">Doce mercados para empezar con intención.</h1>
@@ -17,7 +17,7 @@ export default function MarketsPage() {
         </div>
       </header>
 
-      <section className="card overflow-hidden">
+      <section className="data-panel overflow-hidden">
         <div className="grid bg-ink px-5 py-5 text-ink-foreground sm:grid-cols-[1fr_auto] sm:items-center sm:px-6">
           <div>
             <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Programa construcción latina</p>
@@ -29,7 +29,7 @@ export default function MarketsPage() {
           {LATINO_CONSTRUCTION_MARKETS.map((market, index) => (
             <div key={`${market.city}-${market.state}`} className="grid gap-3 px-5 py-3.5 transition-colors duration-fast hover:bg-muted/40 sm:grid-cols-[3rem_1fr_9rem_auto] sm:items-center sm:px-6">
               <span className="font-mono text-xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
-              <div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary"><MapPin className="h-4 w-4" strokeWidth={1.8} /></span><div><p className="font-medium">{market.city}</p><p className="text-xs text-muted-foreground">{market.state}</p></div></div>
+              <div className="flex items-center gap-3"><MapPin className="h-4 w-4 text-primary" strokeWidth={1.8} /><div><p className="font-medium">{market.city}</p><p className="text-xs text-muted-foreground">{market.state}</p></div></div>
               <span className="text-xs text-muted-foreground">{market.region}</span>
               <Link href="/campaigns" className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">Buscar ahora <ArrowRight className="h-3.5 w-3.5" /></Link>
             </div>

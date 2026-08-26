@@ -118,7 +118,7 @@ function friendlyError(value: unknown, code?: string): SearchError {
   if (code === "GOOGLE_PLACES_BUDGET_REACHED" || /safety limit|límite mensual/i.test(message)) {
     return {
       title: "Límite mensual alcanzado",
-      message: "LeadForge pausó Google Places para evitar cargos adicionales.",
+      message: "Lead Forge pausó Google Places para evitar cargos adicionales.",
     };
   }
   return { title: "No pudimos completar la búsqueda", message };
@@ -279,8 +279,7 @@ export function GooglePlacesSearch({
   return (
     <section>
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
-        <article className="relative overflow-hidden rounded-2xl border border-primary/15 bg-primary-soft p-5 sm:p-6">
-          <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-accent/20 blur-3xl" />
+        <article className="data-panel relative overflow-hidden border-l-2 border-l-primary bg-primary-soft p-5 sm:p-6">
           <div className="relative">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -292,8 +291,8 @@ export function GooglePlacesSearch({
                 </h2>
                 <p className="mt-2 text-sm text-muted-foreground">
                   {selectedMarket.evidence === "live"
-                    ? "Recomendación calculada con los datos actuales de LeadForge."
-                    : "Punto de partida mientras LeadForge reúne historial local."}
+                    ? "Recomendación calculada con los datos actuales de Lead Forge."
+                    : "Punto de partida mientras Lead Forge reúne historial local."}
                 </p>
               </div>
               <div className="min-w-24 border-l border-primary/20 pl-4 text-right">
@@ -337,7 +336,7 @@ export function GooglePlacesSearch({
         </aside>
       </div>
 
-      <form onSubmit={onSubmit} className="card mt-4 p-4 sm:p-5">
+      <form onSubmit={onSubmit} className="data-panel mt-4 p-4 sm:p-5">
         <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
           <label>
             <span className="label">¿Qué servicio quieres vender?</span>
@@ -389,7 +388,7 @@ export function GooglePlacesSearch({
           </label>
         </div>
         <p className="mt-2 text-right text-2xs leading-5 text-muted-foreground">
-          Google Maps se consulta en vivo. El análisis usa únicamente el lote permitido y guardado por LeadForge.
+          Google Maps se consulta en vivo. El análisis usa únicamente el lote permitido y guardado por Lead Forge.
         </p>
       </form>
 
@@ -397,7 +396,7 @@ export function GooglePlacesSearch({
         <div
           role={saveError ? "alert" : "status"}
           aria-live="polite"
-          className={`mt-4 rounded-2xl border p-4 sm:p-5 ${
+          className={`mt-4 rounded-lg border p-4 sm:p-5 ${
             saveError
               ? "border-danger/25 bg-danger-soft text-danger-foreground"
               : "border-primary/15 bg-primary-soft text-foreground"
@@ -597,7 +596,7 @@ export function GooglePlacesSearch({
       )}
 
       {hasSearched && results.length === 0 && (
-        <div className="mt-5 rounded-2xl border border-dashed border-border px-6 py-10 text-center">
+        <div className="mt-5 rounded-lg border border-dashed border-border px-6 py-10 text-center">
           <p className="section-title">No aparecieron coincidencias.</p>
           <p className="mt-2 text-sm text-muted-foreground">Prueba el siguiente mercado recomendado o una industria más amplia.</p>
         </div>

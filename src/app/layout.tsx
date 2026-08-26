@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Manrope, Space_Grotesk } from "next/font/google";
+import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
-const sans = Manrope({
+const sans = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-sans",
@@ -21,14 +21,15 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "LeadForge", template: "%s · LeadForge" },
-  description: "Inteligencia de campo para encontrar y priorizar pequeñas empresas locales.",
-  applicationName: "LeadForge",
+  title: { default: "Lead Forge", template: "%s · Lead Forge" },
+  description: "Prospecting intelligence for discovering, enriching, qualifying and acting on business opportunities.",
+  applicationName: "Lead Forge",
+  icons: { icon: "/icon.svg" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0D1221",
-  colorScheme: "light",
+  themeColor: "#0B0F14",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

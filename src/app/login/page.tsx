@@ -2,7 +2,7 @@ import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
 import { ArrowRight, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 import { auth, signIn } from "@/auth";
-import { Logo, LogoMark } from "@/components/logo";
+import { Logo } from "@/components/logo";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const session = await auth();
@@ -24,55 +24,29 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   }
 
   return (
-    <div className="grid min-h-dvh lg:grid-cols-2">
-      {/* Panel de marca */}
-      <section className="relative hidden overflow-hidden bg-ink px-12 py-14 text-ink-foreground lg:flex lg:flex-col lg:justify-between xl:px-16">
-        <div className="pointer-events-none absolute inset-0 opacity-[0.045] [background-image:linear-gradient(rgba(255,255,255,.6)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.6)_1px,transparent_1px)] [background-size:56px_56px]" />
-        <div className="pointer-events-none absolute -right-32 -top-32 h-[34rem] w-[34rem] rounded-full bg-primary opacity-[0.14] blur-[140px]" />
-        <div className="pointer-events-none absolute -bottom-24 -left-24 h-[26rem] w-[26rem] rounded-full bg-accent opacity-[0.10] blur-[130px]" />
-
-        <Logo className="relative" markClassName="h-10 w-10" subtitle="Field intelligence" />
-
-        <div className="relative max-w-xl">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-2xs font-semibold uppercase tracking-[0.14em] text-accent">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            Inteligencia de campo
-          </span>
-          <h1 className="mt-7 font-display text-[2.75rem] leading-[1.06] tracking-[-0.035em] xl:text-[3.25rem]">
-            Mercados locales convertidos en decisiones claras.
-          </h1>
-          <p className="mt-6 max-w-lg text-[0.9375rem] leading-7 text-ink-muted">
-            Encuentra pequeñas empresas, identifica dolor digital y organiza cada búsqueda desde un solo espacio de trabajo.
-          </p>
-          <dl className="mt-10 grid max-w-md grid-cols-2 gap-6 border-t border-white/10 pt-7">
-            <div>
-              <dt className="text-2xs uppercase tracking-[0.1em] text-ink-muted/70">Mercados prioritarios</dt>
-              <dd className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-accent">12</dd>
-            </div>
-            <div>
-              <dt className="text-2xs uppercase tracking-[0.1em] text-ink-muted/70">Ritmo de búsqueda</dt>
-              <dd className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-accent">3d</dd>
-            </div>
-          </dl>
+    <div className="grid min-h-dvh bg-background lg:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
+      <section className="hidden border-r border-border px-12 py-12 lg:flex lg:flex-col lg:justify-between xl:px-16">
+        <Logo markClassName="h-10 w-10" subtitle="Prospecting intelligence" />
+        <div className="max-w-xl border-l-2 border-primary pl-6">
+          <p className="eyebrow">Operating environment</p>
+          <h1 className="mt-5 font-display text-[2.75rem] leading-[1.06] tracking-[-0.035em] xl:text-[3.25rem]">Convierte señales dispersas en decisiones de prospección.</h1>
+          <p className="mt-6 max-w-lg text-[0.9375rem] leading-7 text-text-secondary">Descubre negocios, evalúa su contexto digital y prepara el siguiente movimiento desde un solo entorno operativo.</p>
+          <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 border-t border-border pt-5 font-mono text-[10px] uppercase tracking-[0.12em] text-text-tertiary"><span>Discover</span><span>Qualify</span><span>Act</span></div>
         </div>
-
-        <p className="relative text-2xs text-ink-muted/50">Acceso privado · LeadForge &copy; 2026</p>
+        <p className="text-2xs text-text-tertiary">Acceso privado · Lead Forge &copy; 2026</p>
       </section>
 
-      {/* Formulario */}
-      <section className="flex items-center justify-center px-5 py-12 sm:px-10">
+      <section className="flex items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-sm animate-reveal-up">
-          <div className="mb-10 lg:hidden">
-            <LogoMark className="h-10 w-10" />
-          </div>
+          <div className="mb-10 lg:hidden"><Logo markClassName="h-9 w-9" subtitle="Prospecting intelligence" /></div>
 
           <span className="badge-primary">
             <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
             Acceso privado
           </span>
-          <h2 className="mt-4 font-display text-[1.875rem] tracking-[-0.03em]">Vuelve al trabajo.</h2>
+          <h2 className="mt-4 font-display text-[1.875rem] tracking-[-0.03em]">Abre tu workspace.</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Ingresa tus credenciales para abrir el centro de operaciones.
+            Ingresa tus credenciales para continuar donde dejaste la operación.
           </p>
 
           <form action={login} className="mt-8 space-y-4">
@@ -113,7 +87,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </label>
 
             <button type="submit" className="btn-primary group h-11 w-full">
-              Entrar al panel
+              Entrar al workspace
               <ArrowRight className="h-4 w-4 transition-transform duration-medium ease-out-expo group-hover:translate-x-0.5" strokeWidth={1.8} />
             </button>
           </form>

@@ -1,0 +1,21 @@
+---
+description: "Mandatory Lead Forge brand, UI/UX and frontend product rules"
+alwaysApply: true
+---
+
+# Lead Forge Persistent Project Rule
+
+Read `@AGENTS.md` first.
+
+Before modifying UI, UX, frontend, CSS, Tailwind, components, public pages or product copy, read:
+
+- `@docs/lead-forge/LEAD_FORGE_BRAND_SYSTEM.md`
+- `@docs/lead-forge/LEAD_FORGE_PRODUCT_UI_UX_REDIGN_SPEC.md`
+- `@docs/lead-forge/LEAD_FORGE_DESIGN_TOKENS.md`
+- `@docs/lead-forge/LEAD_FORGE_COMPONENT_SYSTEM.md`
+- `@docs/lead-forge/LEAD_FORGE_LANDING_PAGE_DIRECTION.md`
+- `@docs/lead-forge/LEAD_FORGE_AI_DESIGN_GUARDRAILS.md`
+
+Use `@docs/lead-forge/LEAD_FORGE_MASTER_AI_DIRECTIVE_PROMPT.md` as the execution protocol.
+
+Do not invent functionality, data, metrics or integrations. Do not replace the approved visual identity with generic SaaS conventions.

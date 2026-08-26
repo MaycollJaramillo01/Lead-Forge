@@ -17,11 +17,11 @@ L.Icon.Default.mergeOptions({
 
 const number = new Intl.NumberFormat("es-MX");
 
-// Escala de volumen: cian → índigo → tinta, la misma rampa que el resto del panel.
+// Escala de volumen controlada: contexto neutro, Trace Blue y Forge Ember.
 const CLUSTER_COLORS: Record<string, string> = {
-  small: "#0DAAC9",
-  medium: "#394DD0",
-  large: "#1E2B7A",
+  small: "#314052",
+  medium: "#59B8FF",
+  large: "#FF6A2A",
 };
 
 function CityMarker({ city, total, withPhone, withEmail, country }: {

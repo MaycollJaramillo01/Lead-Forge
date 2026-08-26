@@ -6,258 +6,262 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ==========================================================================
-   LeadForge — sistema de diseño "Signal"
-   Paleta fría y profesional: tinta azul marino, lienzo gris neutro,
-   índigo como color de acción y cian para datos.
-   ========================================================================== */
-
+/* Canonical Lead Forge foundation from LEAD_FORGE_DESIGN_TOKENS.md. */
 :root {
-  /* Lienzo y texto */
-  --background: 220 33% 97%;
-  --surface: 0 0% 100%;
-  --surface-sunken: 220 28% 95%;
-  --foreground: 224 44% 12%;
-  --muted: 220 26% 94%;
-  --muted-foreground: 220 12% 44%;
-  --border: 220 20% 89%;
-  --border-strong: 220 18% 82%;
-  --ring: 232 62% 52%;
-  --shadow-color: 224 44% 12%;
+  color-scheme: dark;
 
-  /* Marca */
-  --primary: 232 62% 52%;
-  --primary-foreground: 0 0% 100%;
-  --primary-soft: 232 70% 96%;
-  --accent: 190 88% 42%;
-  --accent-foreground: 195 90% 14%;
-  --accent-soft: 190 76% 95%;
+  --lf-bg-canvas: #0b0f14;
+  --lf-bg-surface-1: #111720;
+  --lf-bg-surface-2: #171f2a;
+  --lf-bg-surface-3: #1d2733;
+  --lf-bg-input: #0f151d;
+  --lf-border-subtle: #222d3a;
+  --lf-border-strong: #314052;
+  --lf-text-primary: #f3f7fb;
+  --lf-text-secondary: #b0bbc8;
+  --lf-text-muted: #7d8a99;
+  --lf-text-disabled: #596675;
+  --lf-text-inverse: #0b0f14;
+  --lf-brand-ember: #ff6a2a;
+  --lf-brand-ember-hover: #ff7b42;
+  --lf-brand-ember-pressed: #e85418;
+  --lf-brand-ember-soft: rgba(255, 106, 42, 0.12);
+  --lf-signal-mint: #61e7b6;
+  --lf-signal-mint-soft: rgba(97, 231, 182, 0.11);
+  --lf-trace-blue: #59b8ff;
+  --lf-trace-blue-soft: rgba(89, 184, 255, 0.11);
+  --lf-success: #39d98a;
+  --lf-warning: #f4b740;
+  --lf-danger: #ff5d5d;
+  --lf-info: #4cb3ff;
 
-  /* Superficies oscuras */
-  --ink: 226 43% 9%;
-  --ink-raised: 225 34% 14%;
-  --ink-border: 222 26% 24%;
-  --ink-foreground: 220 40% 97%;
-  --ink-muted: 220 14% 62%;
+  --lf-bg-canvas-rgb: 11 15 20;
+  --lf-bg-surface-1-rgb: 17 23 32;
+  --lf-bg-surface-2-rgb: 23 31 42;
+  --lf-bg-surface-3-rgb: 29 39 51;
+  --lf-bg-input-rgb: 15 21 29;
+  --lf-border-subtle-rgb: 34 45 58;
+  --lf-border-strong-rgb: 49 64 82;
+  --lf-text-primary-rgb: 243 247 251;
+  --lf-text-secondary-rgb: 176 187 200;
+  --lf-text-muted-rgb: 125 138 153;
+  --lf-text-disabled-rgb: 89 102 117;
+  --lf-text-inverse-rgb: 11 15 20;
+  --lf-brand-ember-rgb: 255 106 42;
+  --lf-brand-ember-hover-rgb: 255 123 66;
+  --lf-brand-ember-pressed-rgb: 232 84 24;
+  --lf-signal-mint-rgb: 97 231 182;
+  --lf-trace-blue-rgb: 89 184 255;
+  --lf-success-rgb: 57 217 138;
+  --lf-warning-rgb: 244 183 64;
+  --lf-danger-rgb: 255 93 93;
+  --lf-info-rgb: 76 179 255;
 
-  /* Semánticos */
-  --success: 158 72% 34%;
-  --success-soft: 158 60% 94%;
-  --success-foreground: 160 80% 18%;
-  --warning: 33 92% 45%;
-  --warning-soft: 40 92% 94%;
-  --warning-foreground: 28 80% 24%;
-  --danger: 355 74% 50%;
-  --danger-soft: 355 90% 96%;
-  --danger-foreground: 356 70% 32%;
+  --lf-space-0: 0;
+  --lf-space-1: 4px;
+  --lf-space-2: 8px;
+  --lf-space-3: 12px;
+  --lf-space-4: 16px;
+  --lf-space-5: 20px;
+  --lf-space-6: 24px;
+  --lf-space-8: 32px;
+  --lf-space-10: 40px;
+  --lf-space-12: 48px;
+  --lf-space-16: 64px;
+  --lf-space-20: 80px;
 
-  /* Movimiento */
-  --duration-slow: 520ms;
-  --duration-medium: 320ms;
-  --duration-fast: 160ms;
-  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --lf-radius-xs: 4px;
+  --lf-radius-sm: 6px;
+  --lf-radius-md: 8px;
+  --lf-radius-lg: 10px;
+  --lf-radius-xl: 14px;
+  --lf-radius-pill: 999px;
+  --lf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --lf-shadow-2: 0 6px 20px rgba(0, 0, 0, 0.24);
+  --lf-shadow-overlay: 0 20px 60px rgba(0, 0, 0, 0.38);
+  --lf-motion-micro: 120ms;
+  --lf-motion-standard: 180ms;
+  --lf-motion-panel: 240ms;
+  --lf-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --lf-sidebar-width: 240px;
+  --lf-topbar-height: 60px;
+  --lf-inspector-width: 400px;
+
+  /* HSL aliases retained for existing SVG and Leaflet declarations. */
+  --background: 213 29% 6%;
+  --surface: 214 31% 10%;
+  --surface-sunken: 214 29% 13%;
+  --foreground: 210 50% 97%;
+  --muted: 214 29% 13%;
+  --muted-foreground: 212 16% 74%;
+  --border: 213 26% 18%;
+  --border-strong: 213 25% 26%;
+  --ring: 206 100% 67%;
+  --shadow-color: 213 29% 3%;
+  --primary: 18 100% 58%;
+  --primary-foreground: 213 29% 6%;
+  --primary-soft: 18 70% 14%;
+  --accent: 159 72% 64%;
+  --accent-foreground: 213 29% 6%;
+  --accent-soft: 159 42% 14%;
+  --ink: 213 29% 6%;
+  --ink-raised: 214 31% 10%;
+  --ink-border: 213 26% 18%;
+  --ink-foreground: 210 50% 97%;
+  --ink-muted: 212 16% 74%;
+  --success: 152 67% 54%;
+  --success-soft: 152 42% 13%;
+  --success-foreground: 152 67% 70%;
+  --warning: 42 89% 60%;
+  --warning-soft: 42 48% 14%;
+  --warning-foreground: 42 89% 72%;
+  --danger: 0 100% 68%;
+  --danger-soft: 0 46% 15%;
+  --danger-foreground: 0 100% 76%;
 }
+
+* { border-color: var(--lf-border-subtle); }
 
 html {
   scroll-behavior: smooth;
   overflow-x: clip;
+  background: var(--lf-bg-canvas);
 }
 
 body {
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  min-height: 100dvh;
+  background: var(--lf-bg-canvas);
+  color: var(--lf-text-primary);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  /* Tinte de marca muy contenido: da profundidad sin competir con los datos. */
-  background-image:
-    radial-gradient(ellipse 70% 45% at 12% -8%, hsl(var(--primary) / 0.07), transparent 42rem),
-    radial-gradient(ellipse 55% 40% at 92% 2%, hsl(var(--accent) / 0.05), transparent 38rem);
-  background-attachment: fixed;
 }
 
 .font-display {
-  font-family: var(--font-display), var(--font-sans), "Segoe UI", sans-serif;
-  font-weight: 620;
-  letter-spacing: -0.022em;
+  font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
 
 ::selection {
-  background: hsl(var(--primary) / 0.16);
-  color: hsl(var(--foreground));
+  background: var(--lf-brand-ember-soft);
+  color: var(--lf-text-primary);
 }
 
-a, button, input, select, textarea {
+* {
+  scrollbar-color: var(--lf-border-strong) var(--lf-bg-canvas);
+  scrollbar-width: thin;
+}
+
+a, button, input, select, textarea, summary {
   transition:
-    border-color var(--duration-fast) var(--ease-out-expo),
-    background-color var(--duration-fast) var(--ease-out-expo),
-    color var(--duration-fast) var(--ease-out-expo),
-    box-shadow var(--duration-fast) var(--ease-out-expo),
-    opacity var(--duration-fast) var(--ease-out-expo),
-    transform var(--duration-medium) var(--ease-spring);
+    border-color var(--lf-motion-micro) var(--lf-ease),
+    background-color var(--lf-motion-micro) var(--lf-ease),
+    color var(--lf-motion-micro) var(--lf-ease),
+    box-shadow var(--lf-motion-micro) var(--lf-ease),
+    opacity var(--lf-motion-micro) var(--lf-ease),
+    transform var(--lf-motion-micro) var(--lf-ease);
+}
+
+button:active:not(:disabled), a.btn:active, a.btn-primary:active, a.btn-secondary:active {
+  transform: translateY(1px);
 }
 
 :focus-visible {
-  outline: 2px solid hsl(var(--ring));
+  outline: 2px solid var(--lf-trace-blue);
   outline-offset: 2px;
-  border-radius: 0.375rem;
 }
 
-input, select, textarea { color: hsl(var(--foreground)); }
-input::placeholder, textarea::placeholder { color: hsl(var(--muted-foreground) / 0.65); }
-
-/* Controles de formulario nativos alineados a la marca */
-input[type="checkbox"], input[type="radio"], input[type="range"] {
-  accent-color: hsl(var(--primary));
-}
+input, select, textarea { color: var(--lf-text-primary); }
+input::placeholder, textarea::placeholder { color: var(--lf-text-muted); }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--lf-brand-ember); }
 
 .skip-link {
   position: fixed;
-  left: 1rem;
-  top: 1rem;
-  z-index: 100;
+  left: 16px;
+  top: 16px;
+  z-index: 80;
   transform: translateY(-160%);
-  border-radius: 0.5rem;
-  background: hsl(var(--foreground));
-  color: hsl(var(--background));
-  padding: 0.625rem 1rem;
-  font-size: 0.875rem;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: var(--lf-radius-md);
+  background: var(--lf-bg-surface-2);
+  color: var(--lf-text-primary);
+  padding: 10px 16px;
+  font-size: 14px;
   font-weight: 600;
-  transition: transform var(--duration-medium) var(--ease-spring);
 }
-.skip-link:focus { transform: translateY(0); }
 
+.skip-link:focus { transform: translateY(0); }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
-/* --------------------------------- Motion -------------------------------- */
-
-@keyframes reveal-up {
-  from { opacity: 0; transform: translateY(0.75rem); }
-  to { opacity: 1; transform: translateY(0); }
+.animate-reveal-up, .animate-reveal-scale {
+  animation: lf-fade var(--lf-motion-standard) var(--lf-ease) both;
 }
-@keyframes reveal-scale {
-  from { opacity: 0; transform: scale(0.98); }
-  to { opacity: 1; transform: scale(1); }
-}
-.animate-reveal-up { animation: reveal-up var(--duration-slow) var(--ease-out-expo) both; }
-.animate-reveal-scale { animation: reveal-scale var(--duration-medium) var(--ease-out-expo) both; }
-.animation-delay-100 { animation-delay: 60ms; }
-.animation-delay-200 { animation-delay: 120ms; }
-.animation-delay-300 { animation-delay: 180ms; }
-.animation-delay-400 { animation-delay: 240ms; }
-.animation-delay-500 { animation-delay: 300ms; }
 
-/* ------------------------------- Componentes ------------------------------ */
+@keyframes lf-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lf-skeleton { 0%, 100% { opacity: 0.42; } 50% { opacity: 0.76; } }
 
 @layer components {
-  /* Superficie base de todo el panel. */
-  .card {
-    @apply rounded-2xl border border-border bg-surface shadow-sm;
+  .card, .data-panel {
+    @apply rounded-lg border border-border bg-surface;
+    box-shadow: var(--lf-shadow-1);
   }
-  .card-sunken {
-    @apply rounded-xl border border-border/70 bg-surface-sunken/60;
-  }
-  /* Panel oscuro para bloques de operación y navegación. */
+
+  .card-sunken { @apply rounded-md border border-border bg-surface-sunken; }
   .card-ink {
-    @apply rounded-2xl border border-ink-border/70 bg-ink text-ink-foreground;
+    @apply rounded-lg border border-border bg-surface text-foreground;
+    box-shadow: var(--lf-shadow-1);
   }
+  .data-section { @apply border-t border-border py-5 first:border-t-0 first:pt-0; }
+  .eyebrow { @apply text-2xs font-semibold uppercase tracking-[0.04em] text-primary; }
+  .eyebrow-muted { @apply text-2xs font-semibold uppercase tracking-[0.04em] text-muted-foreground; }
+  .page-title { @apply font-display text-[1.625rem] leading-[2rem] tracking-[-0.02em] sm:text-[2rem] sm:leading-[2.375rem]; }
+  .section-title { @apply font-display text-lg leading-6 tracking-[-0.015em]; }
 
-  .eyebrow {
-    @apply text-2xs font-semibold uppercase tracking-[0.14em] text-primary;
-  }
-  .eyebrow-muted {
-    @apply text-2xs font-semibold uppercase tracking-[0.14em] text-muted-foreground;
-  }
+  .btn { @apply inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-semibold disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60; }
+  .btn-primary { @apply btn bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80; }
+  .btn-ink { @apply btn border border-border-strong bg-surface-3 text-foreground hover:bg-surface-2; }
+  .btn-secondary { @apply btn border border-border-strong bg-surface-2 text-foreground hover:border-trace hover:bg-surface-3; }
+  .btn-ghost { @apply btn bg-transparent text-muted-foreground hover:bg-surface-2 hover:text-foreground; }
+  .btn-on-ink { @apply btn bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed; }
 
-  .page-title {
-    @apply font-display text-[1.75rem] leading-tight tracking-[-0.025em] sm:text-[2.125rem];
+  .input, .filter-control {
+    @apply h-9 w-full rounded-md border border-border bg-input px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-trace focus:ring-2 focus:ring-trace/15 disabled:cursor-not-allowed disabled:text-muted-foreground;
   }
-  .section-title {
-    @apply font-display text-lg tracking-[-0.015em];
-  }
+  textarea.input { @apply h-auto min-h-24 py-2.5; }
+  .label { @apply mb-1.5 block text-xs font-medium text-secondary; }
 
-  /* Botones */
-  .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold
-           transition-all duration-fast ease-out-expo disabled:pointer-events-none disabled:opacity-45;
-  }
-  .btn-primary {
-    @apply btn bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.985];
-  }
-  .btn-ink {
-    @apply btn bg-foreground text-background hover:bg-foreground/90 active:scale-[0.985];
-  }
-  .btn-secondary {
-    @apply btn border border-border bg-surface text-foreground hover:border-border-strong hover:bg-muted/60;
-  }
-  .btn-ghost {
-    @apply btn text-muted-foreground hover:bg-muted/70 hover:text-foreground;
-  }
-  .btn-on-ink {
-    @apply btn bg-ink-foreground text-ink hover:bg-white;
-  }
+  .badge { @apply inline-flex min-h-5 items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-2xs font-semibold; }
+  .badge-neutral { @apply badge border-border bg-surface-2 text-secondary; }
+  .badge-primary { @apply badge border-primary/25 bg-primary-soft text-primary; }
+  .badge-success { @apply badge border-success/25 bg-success-soft text-success; }
+  .badge-warning { @apply badge border-warning/25 bg-warning-soft text-warning; }
+  .badge-danger { @apply badge border-danger/25 bg-danger-soft text-danger; }
 
-  /* Campos */
-  .input {
-    @apply h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-foreground
-           outline-none focus:border-primary focus:ring-2 focus:ring-primary/15;
-  }
-  .filter-control {
-    @apply input;
-  }
-  .label {
-    @apply mb-1.5 block text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground;
-  }
+  .alert { @apply flex items-start gap-3 rounded-md border px-4 py-3 text-sm leading-5; }
+  .alert-warning { @apply alert border-warning/25 bg-warning-soft text-warning; }
+  .alert-danger { @apply alert border-danger/25 bg-danger-soft text-danger; }
+  .alert-success { @apply alert border-success/25 bg-success-soft text-success; }
 
-  /* Indicadores */
-  .badge {
-    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs font-semibold;
-  }
-  .badge-neutral { @apply badge bg-muted text-muted-foreground; }
-  .badge-primary { @apply badge bg-primary-soft text-primary; }
-  .badge-success { @apply badge bg-success-soft text-success-foreground; }
-  .badge-warning { @apply badge bg-warning-soft text-warning-foreground; }
-  .badge-danger  { @apply badge bg-danger-soft text-danger-foreground; }
-
-  .alert {
-    @apply flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-6;
-  }
-  .alert-warning { @apply alert border-warning/25 bg-warning-soft text-warning-foreground; }
-  .alert-danger  { @apply alert border-danger/25 bg-danger-soft text-danger-foreground; }
-  .alert-success { @apply alert border-success/25 bg-success-soft text-success-foreground; }
-
-  /* Tablas del panel */
-  .table-head {
-    @apply bg-surface-sunken/70 text-left text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground;
-  }
-
-  .metric {
-    @apply font-mono text-[1.75rem] font-semibold leading-none tabular-nums tracking-tight;
-  }
+  .state-panel { @apply grid min-h-48 place-items-center rounded-lg border border-dashed border-border bg-surface px-6 py-10 text-center; }
+  .skeleton { @apply rounded-sm bg-surface-3; animation: lf-skeleton 1.4s ease-in-out infinite; }
+  .table-head { @apply bg-input text-left text-2xs font-semibold uppercase tracking-[0.04em] text-muted-foreground; }
+  .table-row { @apply border-t border-border hover:bg-surface-2 focus-within:bg-surface-2; }
+  .metric { @apply font-mono text-[1.75rem] font-semibold leading-none tabular-nums tracking-[-0.02em]; }
 }
 
-/* Rejilla del dashboard */
-.dashboard-bento {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
+.dashboard-bento { display: grid; grid-template-columns: 1fr; gap: 16px; }
 @media (min-width: 1024px) {
-  .dashboard-bento {
-    grid-template-columns: 7fr 5fr;
-    grid-template-rows: auto auto;
-    gap: 1rem;
-  }
+  .dashboard-bento { grid-template-columns: minmax(0, 7fr) minmax(20rem, 5fr); }
 }
 
-/* Mapa Leaflet dentro del panel oscuro */
-.leaflet-container {
-  background: hsl(var(--ink-raised));
-  font-family: inherit;
+.leaflet-container { background: var(--lf-bg-surface-2); font-family: inherit; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background: var(--lf-bg-surface-1);
+  color: var(--lf-text-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -265,5 +269,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"] {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

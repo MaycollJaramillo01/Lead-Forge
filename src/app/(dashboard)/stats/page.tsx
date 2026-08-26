@@ -115,13 +115,13 @@ export default async function StatsPage() {
 
   return (
     <div className="space-y-5">
-      <header>
+      <header id="analytics" className="scroll-mt-20 border-b border-border pb-5">
         <p className="eyebrow">Estadísticas — solo tú</p>
         <h1 className="page-title mt-2">Camino a 2,000 leads/día.</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Progreso real de captura, salud del pipeline y sincronización a Smartlead. Solo tu cuenta ve este panel.</p>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-4">
+      <section className="data-panel grid gap-0 sm:grid-cols-4">
         <Stat icon={Flame} label="Hoy" value={today} sub={`${goalPct}% de la meta`} danger={today < DAILY_GOAL / 2} />
         <Stat icon={TrendingUp} label="Ayer" value={yesterday} />
         <Stat icon={Gauge} label="Promedio 7 días" value={avg7} />
@@ -191,7 +191,7 @@ export default async function StatsPage() {
 
 function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <section className="card p-5 sm:p-6">
+    <section className="data-panel p-5 sm:p-6">
       <div className="mb-4"><h2 className="section-title">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
       {children}
     </section>
@@ -212,13 +212,13 @@ function Stat({
   danger?: boolean;
 }) {
   return (
-    <article className="card flex items-center justify-between gap-3 p-4">
+    <article className="flex items-center justify-between gap-3 border-b border-border p-4 last:border-b-0 sm:border-b-0 sm:border-r">
       <div>
         <p className="eyebrow-muted">{label}</p>
         <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}</p>
         {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
       </div>
-      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
+      <span className={`shrink-0 ${danger ? "text-danger" : "text-primary"}`}>
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
     </article>

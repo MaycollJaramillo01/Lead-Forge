@@ -75,7 +75,7 @@ export function DailyNicheSearch({ country }: { country: Exclude<SearchCountry, 
           Hoy buscamos {daily.industry.name} en {country === "GB" ? "Reino Unido" : "USA"}.
         </h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          El nicho cambia automáticamente cada día a las 00:00 UTC. LeadForge ejecuta una búsqueda diaria por país y puedes relanzarla ahora en cualquiera de los mercados disponibles.
+          El nicho cambia automáticamente cada día a las 00:00 UTC. Lead Forge ejecuta una búsqueda diaria por país y puedes relanzarla ahora en cualquiera de los mercados disponibles.
         </p>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-3">

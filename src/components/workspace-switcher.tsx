@@ -40,9 +40,9 @@ export function WorkspaceSwitcher({
   // Una sola subcuenta: no hay nada entre qué elegir, se muestra el nombre.
   if (workspaces.length < 2) {
     return (
-      <div className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2.5">
-        <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">Cliente activo</p>
-        <p className="mt-1 truncate text-sm font-medium text-ink-foreground">
+      <div className="rounded-md border border-border bg-input px-3 py-2.5">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">Workspace activo</p>
+        <p className="mt-1 truncate text-sm font-medium text-foreground">
           {active?.name ?? "Sin asignar"}
         </p>
       </div>
@@ -71,23 +71,23 @@ export function WorkspaceSwitcher({
         disabled={pending}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2.5 text-left transition-colors duration-fast hover:bg-white/[0.07] disabled:opacity-60"
+        className="flex w-full items-center gap-2.5 rounded-md border border-border bg-input px-3 py-2.5 text-left hover:border-border-strong hover:bg-surface-2 disabled:opacity-60"
       >
         <span className="min-w-0 flex-1">
-          <span className="block text-2xs font-semibold uppercase tracking-[0.14em] text-ink-muted/70">
-            Cliente activo
+          <span className="block text-[10px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
+            Workspace activo
           </span>
-          <span className="mt-1 block truncate text-sm font-medium text-ink-foreground">
+          <span className="mt-1 block truncate text-sm font-medium text-foreground">
             {pending ? "Cambiando…" : active?.name ?? "Elegir"}
           </span>
         </span>
-        <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.5} />
+        <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />
       </button>
 
       {open && (
         <ul
           role="listbox"
-          className="absolute left-0 top-full z-50 mt-2 max-h-72 w-full overflow-y-auto rounded-lg border border-ink-border bg-ink-raised p-1.5 shadow-pop"
+          className="absolute left-0 top-full z-dropdown mt-2 max-h-72 w-full overflow-y-auto rounded-md border border-border-strong bg-surface-2 p-1.5 shadow-pop"
         >
           {workspaces.map((workspace) => {
             const selected = workspace.id === activeId;
@@ -99,11 +99,11 @@ export function WorkspaceSwitcher({
                   aria-selected={selected}
                   onClick={() => select(workspace.id)}
                   className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm transition-colors duration-fast ${
-                    selected ? "bg-white/[0.1] text-ink-foreground" : "text-ink-muted hover:bg-white/[0.06] hover:text-ink-foreground"
+                    selected ? "bg-surface-3 text-foreground" : "text-secondary hover:bg-surface-3 hover:text-foreground"
                   }`}
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{workspace.name}</span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />}
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={2} />}
                 </button>
               </li>
             );

@@ -32,7 +32,7 @@ export function CampaignExportButton({ href, label }: { href: string; label: str
   }
 
   return (
-    <div className="mt-6 self-start">
+    <div className="self-start">
       <button type="button" disabled={loading} onClick={download} className="btn-primary">
         <Download className="h-4 w-4" /> {loading ? "Preparando…" : label}
       </button>

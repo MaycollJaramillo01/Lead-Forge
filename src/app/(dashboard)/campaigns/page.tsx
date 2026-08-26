@@ -77,7 +77,7 @@ export default async function CampaignsPage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div>
           <p className="eyebrow">Paso 1 · Descubrir</p>
           <h1 className="page-title mt-2 max-w-3xl">Encuentra negocios con una búsqueda guiada.</h1>
@@ -92,7 +92,7 @@ export default async function CampaignsPage() {
 
       <CampaignWorkspace marketRecommendations={recommendations} />
 
-      <section className="card overflow-hidden">
+      <section className="data-panel overflow-hidden">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
           <div><h2 className="section-title">Búsquedas recientes</h2><p className="mt-1 text-sm text-muted-foreground">Revisa el estado y abre los leads encontrados sin perder el contexto.</p></div>
           <span className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">{tasks.length.toString().padStart(2, "0")} registros</span>
@@ -119,15 +119,15 @@ export default async function CampaignsPage() {
               </tr>
             )}
             {tasks.map((t) => (
-              <tr key={String(t.id)} className="transition-colors duration-fast hover:bg-muted/40">
-                <td className="max-w-xs px-6 py-3.5 font-medium capitalize">{String(t.keyword)}</td>
-                <td className="px-6 py-3.5 text-muted-foreground">
+              <tr key={String(t.id)} className="table-row">
+                <td className="max-w-xs px-6 py-3 font-medium capitalize">{String(t.keyword)}</td>
+                <td className="px-6 py-3 text-muted-foreground">
                   {t.location ? String(t.location) : "—"}
                 </td>
-                <td className="px-6 py-3.5 text-muted-foreground">
+                <td className="px-6 py-3 text-muted-foreground">
                   {String(t.provider)}
                 </td>
-                <td className="px-6 py-3.5">
+                <td className="px-6 py-3">
                   <span className="badge-neutral" title={t.review_reason ? String(t.review_reason) : undefined}><span className={`h-1.5 w-1.5 rounded-full ${String(t.status) === "completed" ? "bg-success" : String(t.status) === "error" ? "bg-danger" : "bg-warning"}`} />{STATUS_LABEL[String(t.status)] ?? String(t.status)}</span>
                   {/* Sin el motivo a la vista, una búsqueda fallida y una plaza
                       vacía se leen igual: ambas como "no sirvió". */}
@@ -137,12 +137,12 @@ export default async function CampaignsPage() {
                     </p>
                   ) : null}
                 </td>
-                <td className="px-6 py-3.5 font-mono tabular-nums">
+                <td className="px-6 py-3 font-mono tabular-nums">
                   <Link href={`/leads?task=${t.id}`} className="font-semibold text-primary hover:underline underline-offset-2">
                     {t.leads_count != null ? String(t.leads_count) : "0"}
                   </Link>
                 </td>
-                <td className="px-6 py-3.5 text-muted-foreground">
+                <td className="px-6 py-3 text-muted-foreground">
                   {t.created_at
                     ? new Date(t.created_at as string).toLocaleString("es-MX", {
                         dateStyle: "short",
@@ -150,7 +150,7 @@ export default async function CampaignsPage() {
                       })
                     : "—"}
                 </td>
-                <td className="px-6 py-3.5 text-right">
+                <td className="px-6 py-3 text-right">
                   {Number(t.leads_count ?? 0) > 0 && (
                     <a
                       href={`/api/leads/export?task=${t.id}`}

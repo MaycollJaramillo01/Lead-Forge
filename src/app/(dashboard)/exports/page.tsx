@@ -53,7 +53,7 @@ export default async function ExportsPage() {
     .find((blocker) => blocker.label === "Con sitio web, sin email todavía")?.count ?? 0;
   return (
     <div className="space-y-5">
-      <header>
+      <header className="border-b border-border pb-5">
         <p className="eyebrow">Paso 3 · Activar</p>
         <h1 className="page-title mt-2 max-w-3xl">Convierte leads priorizados en una campaña lista.</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Primero revisa qué contactos están listos, completa los datos que faltan y luego elige entre enviar o descargar.</p>
@@ -63,7 +63,7 @@ export default async function ExportsPage() {
 
       <LaneReadinessPanel readiness={readiness} />
 
-      <section className="card-ink overflow-hidden">
+      <section id="enrichment" className="card-ink scroll-mt-20 overflow-hidden">
         <div className="border-b border-white/[0.08] px-5 py-5 sm:px-6">
           <p className="text-2xs font-semibold uppercase tracking-[0.14em] text-accent">Preparación</p>
           <h2 className="mt-2 font-display text-xl tracking-[-0.02em]">Completa los emails que faltan</h2>
@@ -85,7 +85,7 @@ export default async function ExportsPage() {
         </div>
       </section>
 
-      <section className="space-y-3">
+      <section id="workflows" className="scroll-mt-20 space-y-3">
         <div>
           <p className="eyebrow">Enviar</p>
           <h2 className="section-title mt-2">Crea o sincroniza una campaña</h2>
@@ -94,33 +94,31 @@ export default async function ExportsPage() {
         <SmartleadExportButton />
       </section>
 
-      <section className="space-y-3">
+      <section id="segments" className="scroll-mt-20 space-y-3">
         <div>
           <p className="eyebrow">Descargar</p>
           <h2 className="section-title mt-2">O prepara un archivo para otra herramienta</h2>
           <p className="mt-1 text-sm text-muted-foreground">Cada opción explica qué valida y si reserva los leads para evitar contactos duplicados.</p>
         </div>
-        <div className="grid gap-4 xl:grid-cols-3">
+        <div className="data-panel divide-y divide-border">
           {exportCards.map(({ title, description, href, label, icon: Icon, reserves }) => (
-            <article key={title} className="card flex flex-col p-5 transition-all duration-fast hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md sm:p-6">
-              <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary-soft text-primary">
-                <Icon className="h-5 w-5" strokeWidth={1.7} />
-              </span>
-              <h3 className="mt-4 font-display text-lg tracking-[-0.02em]">{title}</h3>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
-              {reserves ? (
-                <CampaignExportButton href={href} label={label} />
-              ) : (
-                <Link href={href} className="btn-primary mt-6 self-start">
-                  <Download className="h-4 w-4" /> {label}
-                </Link>
-              )}
+            <article key={title} className="grid items-center gap-4 p-4 md:grid-cols-[32px_180px_minmax(0,1fr)_auto]">
+              <Icon className="h-4 w-4 text-primary" strokeWidth={1.7} />
+              <h3 className="text-sm font-semibold">{title}</h3>
+              <p className="text-xs leading-5 text-muted-foreground">{description}</p>
+              <div className="md:justify-self-end">{reserves ? (
+                  <CampaignExportButton href={href} label={label} />
+                ) : (
+                  <Link href={href} className="btn-secondary">
+                    <Download className="h-4 w-4" /> {label}
+                  </Link>
+                )}</div>
             </article>
           ))}
         </div>
       </section>
 
-      <section className="card flex flex-wrap items-center justify-between gap-4 p-5">
+      <section className="data-panel flex flex-wrap items-center justify-between gap-4 p-5">
         <div><h2 className="section-title">Export analítico completo</h2><p className="mt-1 text-sm text-muted-foreground">Hasta 25,000 registros, sin reservarlos para outreach.</p></div>
         <Link href="/api/leads/export?format=all&reserve=false" className="btn-secondary"><Download className="h-4 w-4" /> CSV completo</Link>
       </section>

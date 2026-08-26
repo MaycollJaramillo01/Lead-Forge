@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, PhoneCall, Sparkles } from "lucide-react";
+import { Copy, FileText, PhoneCall } from "lucide-react";
 
 interface CallBriefObjection {
   objection: string;
@@ -77,12 +77,10 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
   }
 
   return (
-    <section className="card p-5 sm:p-6">
+    <section className="data-panel p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
-            <PhoneCall className="h-4 w-4" />
-          </span>
+          <PhoneCall className="h-4 w-4 text-primary" />
           <div>
             <h2 className="section-title">Guion para la llamada</h2>
             <p className="text-xs text-muted-foreground">Contexto de la necesidad detectada, listo para el vendedor</p>
@@ -95,14 +93,14 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
             </button>
           )}
           <button type="button" onClick={generate} disabled={loading} className="btn-primary">
-            <Sparkles className={`h-3.5 w-3.5 ${loading ? "animate-pulse" : ""}`} />
+            <FileText className={`h-3.5 w-3.5 ${loading ? "animate-pulse" : ""}`} />
             {loading ? "Generando…" : brief || raw ? "Regenerar guion" : "Generar guion"}
           </button>
         </div>
       </div>
 
       {!hasPhone && !brief && !raw && (
-        <p className="mt-4 rounded-lg bg-muted p-3 text-xs text-muted-foreground">
+        <p className="mt-4 border-l-2 border-border-strong bg-surface-sunken p-3 text-xs text-muted-foreground">
           Este lead no tiene teléfono. El guion igual sirve para preparar el contacto por otro canal.
         </p>
       )}
@@ -114,7 +112,7 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
           {brief.summary && <p className="text-sm leading-6 text-muted-foreground">{brief.summary}</p>}
 
           {brief.opener && (
-            <div className="rounded-xl border border-primary/20 bg-primary-soft p-4">
+            <div className="border-l-2 border-primary bg-primary-soft p-4">
               <p className="eyebrow">Apertura</p>
               <p className="mt-2 text-sm leading-6">{brief.opener}</p>
             </div>
@@ -145,7 +143,7 @@ export function CallBriefPanel({ leadId, hasPhone }: { leadId: string; hasPhone:
               <p className="eyebrow-muted">Objeciones probables</p>
               <div className="mt-2 space-y-3">
                 {brief.objections.map((item, index) => (
-                  <div key={index} className="card-sunken p-4">
+                  <div key={index} className="border-l-2 border-border-strong bg-surface-sunken p-4">
                     <p className="text-sm font-semibold">{item.objection}</p>
                     <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{item.response}</p>
                   </div>

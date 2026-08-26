@@ -36,13 +36,13 @@ export default async function AdminPage() {
 
   return (
     <div className="space-y-5">
-      <header>
+      <header className="border-b border-border pb-5">
         <p className="eyebrow">Administración</p>
         <h1 className="page-title mt-2">Panel de control</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Aprueba usuarios, gestiona permisos y vigila la salud del sistema.</p>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-4">
+      <section className="data-panel grid gap-0 sm:grid-cols-4">
         <Stat icon={Users} label="Usuarios activos" value={active.length} />
         <Stat icon={ShieldCheck} label="Pendientes de aprobar" value={pending.length} danger={pending.length > 0} />
         <Stat icon={Database} label="Base de datos" value={dbOk ? "OK" : "Error"} danger={!dbOk} />
@@ -119,7 +119,7 @@ function UserTable({ users, selfId }: { users: Array<Record<string, any>>; selfI
 
 function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <section className="card p-5 sm:p-6">
+    <section className="data-panel p-5 sm:p-6">
       <div className="mb-4"><h2 className="section-title">{title}</h2><p className="text-xs text-muted-foreground">{subtitle}</p></div>
       {children}
     </section>
@@ -128,12 +128,12 @@ function Panel({ title, subtitle, children }: { title: string; subtitle: string;
 
 function Stat({ icon: Icon, label, value, danger = false }: { icon: typeof Users; label: string; value: string | number; danger?: boolean }) {
   return (
-    <article className="card flex items-center justify-between gap-3 p-4">
+    <article className="flex items-center justify-between gap-3 border-b border-border p-4 last:border-b-0 sm:border-b-0 sm:border-r">
       <div>
         <p className="eyebrow-muted">{label}</p>
         <p className={`metric mt-2 ${danger ? "text-danger" : ""}`}>{value}</p>
       </div>
-      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${danger ? "bg-danger-soft text-danger" : "bg-primary-soft text-primary"}`}>
+      <span className={`shrink-0 ${danger ? "text-danger" : "text-primary"}`}>
         <Icon className="h-4 w-4" strokeWidth={1.8} />
       </span>
     </article>
