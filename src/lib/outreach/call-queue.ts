@@ -43,8 +43,42 @@ export interface QueuedLead {
   phone: string;
   email: string | null;
   timezone: string | null;
+  country: string | null;
+  region: string | null;
   notes: string | null;
+  segment: string;
   score: number;
+  brief: {
+    website: string | null;
+    category: string | null;
+    street: string | null;
+    city: string | null;
+    region: string | null;
+    postalCode: string | null;
+    country: string | null;
+    band: string | null;
+    opportunityScore: number;
+    websiteFitScore: number;
+    adsFitScore: number;
+    contactabilityScore: number;
+    painScore: number;
+    pageSpeedScore: number | null;
+    pageSpeedIssues: string[];
+    hasSsl: boolean | null;
+    hasCms: boolean | null;
+    recommendedService: string;
+    painSignals: string[];
+    rating: number | null;
+    reviewsCount: number | null;
+    ownerName: string | null;
+    ownerEmail: string | null;
+    ownerPosition: string | null;
+    provider: string | null;
+    searchKeyword: string | null;
+    searchLocation: string | null;
+    capturedAt: string | null;
+    sourceUrl: string | null;
+  };
 }
 
 export interface ReserveResult {
@@ -57,6 +91,125 @@ function splitName(full: string | null): { first: string | null; last: string | 
   const parts = String(full ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { first: null, last: null };
   return { first: parts[0], last: parts.slice(1).join(" ") || null };
+}
+
+function text(value: unknown): string | null {
+  const result = typeof value === "string" ? value.trim() : "";
+  return result || null;
+}
+
+function number(value: unknown): number {
+  const result = Number(value);
+  return Number.isFinite(result) ? result : 0;
+}
+
+function nullableNumber(value: unknown): number | null {
+  return value == null || value === "" ? null : number(value);
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+}
+
+function object(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function serviceFor(row: Record<string, unknown>): string {
+  const explicit = text(row.recommended_service);
+  if (explicit) return explicit;
+
+  const scored = text(object(row.score_breakdown).recommended_service);
+  return scored === "ads" ? "Campañas de Google Ads" : "Sitio web profesional";
+}
+
+/**
+ * Uses only an explicit source/search-language signal. A business name is not
+ * evidence of ethnicity or preferred language and must never classify a lead.
+ */
+function segmentFor(row: Record<string, unknown>): string {
+  const metadata = object(row.source_metadata);
+  const rawTags = object(metadata.rawTags);
+  const audience = `${text(metadata.audienceLanguage) ?? ""} ${text(metadata.languageSignal) ?? ""}`;
+  const matchedQuery = text(rawTags.matchedQuery) ?? "";
+
+  return /(^|\s)(es|spanish|español)(\s|$)/i.test(audience) ||
+    /\b(latino|hispanic|spanish[- ]speaking|en español)\b/i.test(matchedQuery)
+    ? "LATINO"
+    : "GENERAL";
+}
+
+/** Maps one stored lead into the complete agent context accepted by Call Tracker. */
+export function queuedLeadFromRow(row: Record<string, unknown>): QueuedLead {
+  const owner = splitName(text(row.owner_name));
+  const business = text(row.name);
+  const website = text(row.website);
+  const service = serviceFor(row);
+  const metadata = object(row.source_metadata);
+  const rawTags = object(metadata.rawTags);
+  const painSignals = stringList(row.pain_signals);
+
+  if (!website && !painSignals.some((signal) => /sin sitio|no tiene sitio/i.test(signal))) {
+    painSignals.unshift("No tiene sitio web");
+  }
+
+  const capturedAt =
+    row.created_at instanceof Date
+      ? row.created_at.toISOString()
+      : text(row.created_at);
+
+  return {
+    externalId: String(row.id),
+    firstName: owner.first ?? business,
+    lastName: owner.last,
+    companyName: business,
+    phone: String(row.phone_e164),
+    email: text(row.owner_email) ?? text(row.email),
+    timezone: text(row.phone_timezone),
+    country: text(row.country),
+    region: text(row.region),
+    notes:
+      [service, text(row.category), text(row.city), text(row.region), text(row.country)]
+        .filter(Boolean)
+        .join(" · ") || null,
+    segment: segmentFor(row),
+    score: number(row.opportunity_score),
+    brief: {
+      website,
+      category: text(row.category),
+      street: text(row.street),
+      city: text(row.city),
+      region: text(row.region),
+      postalCode: text(row.postal_code),
+      country: text(row.country),
+      band: text(row.opportunity_band),
+      opportunityScore: number(row.opportunity_score),
+      websiteFitScore: number(row.website_fit_score),
+      adsFitScore: number(row.ads_fit_score),
+      contactabilityScore: number(row.contactability_score),
+      painScore: number(row.pain_score),
+      pageSpeedScore: nullableNumber(row.page_speed_score),
+      pageSpeedIssues: stringList(row.page_speed_issues),
+      hasSsl: typeof row.has_ssl === "boolean" ? row.has_ssl : null,
+      hasCms: typeof row.has_cms === "boolean" ? row.has_cms : null,
+      recommendedService: service,
+      painSignals,
+      rating: nullableNumber(row.rating),
+      reviewsCount: nullableNumber(row.reviews_count),
+      ownerName: text(row.owner_name),
+      ownerEmail: text(row.owner_email),
+      ownerPosition: text(row.owner_position),
+      provider: text(row.source),
+      searchKeyword: text(row.keyword),
+      searchLocation: text(row.location),
+      capturedAt,
+      sourceUrl: text(rawTags.googleMapsUri) ?? text(row.source_url),
+    },
+  };
 }
 
 /**
@@ -99,8 +252,13 @@ export async function reserveHotLeadsForDialer(input: {
 
   const rows = await sql`
     SELECT id, name, phone_e164, email, owner_name, owner_email,
-           phone_timezone, city, region, country, recommended_service,
-           opportunity_score, pain_score
+           owner_position, phone_timezone, street, city, region, postal_code,
+           country, website, category, source, source_url, source_metadata,
+           keyword, location, created_at, recommended_service,
+           opportunity_score, opportunity_band, website_fit_score,
+           ads_fit_score, contactability_score, score_breakdown,
+           pain_score, pain_signals, page_speed_score, page_speed_issues,
+           has_ssl, has_cms, rating, reviews_count
       FROM leads
      WHERE workspace_id = ${workspaceId}
        AND opportunity_band = 'hot'
@@ -128,27 +286,7 @@ export async function reserveHotLeadsForDialer(input: {
   return {
     batchId,
     workspaceId,
-    leads: rows.map((row) => {
-      const owner = splitName(row.owner_name as string | null);
-      const business = String(row.name ?? "");
-
-      return {
-        externalId: String(row.id),
-        // El nombre del dueño si lo tenemos; si no, el agente saluda al negocio.
-        firstName: owner.first ?? business ?? null,
-        lastName: owner.last,
-        companyName: business || null,
-        phone: String(row.phone_e164),
-        email: (row.owner_email as string | null) ?? (row.email as string | null),
-        // Lo calcula LeadForge y es justo lo que el marcador necesita para no
-        // llamar fuera del horario legal del destinatario.
-        timezone: (row.phone_timezone as string | null) ?? null,
-        notes: [row.recommended_service, row.city, row.region, row.country]
-          .filter(Boolean)
-          .join(" · ") || null,
-        score: Number(row.opportunity_score ?? 0),
-      };
-    }),
+    leads: rows.map((row) => queuedLeadFromRow(row)),
   };
 }
 
