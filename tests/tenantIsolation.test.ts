@@ -48,7 +48,7 @@ describe("lead persistence is scoped to a single subaccount", () => {
    * scores, no creaba fila propia (workspace_id no estaba en el SET) y el lead
    * nunca aparecía en su inventario, aunque la tarea cerrara con leads_count>0.
    */
-  it("upserts on (workspace_id, entity_key), never on a global entity key", async () => {
+  it("uses the existing workspace-scoped identity index", async () => {
     sql
       .mockResolvedValueOnce([{ workspace_id: WS_A }])  // workspace de la tarea
       .mockResolvedValueOnce([])                        // excludeRecentlySeen
@@ -59,8 +59,8 @@ describe("lead persistence is scoped to a single subaccount", () => {
 
     expect(persisted).toBe(1);
     const insert = queries().find((query) => query.includes("INSERT INTO leads"))!;
-    expect(insert).toContain("ON CONFLICT (workspace_id, entity_key)");
-    expect(insert).not.toMatch(/ON CONFLICT \(entity_key\)/);
+    expect(insert).toContain("ON CONFLICT (workspace_id, dedupe_key)");
+    expect(insert).not.toMatch(/ON CONFLICT \(dedupe_key\)/);
   });
 
   it("scopes the dedup window to the subaccount, not the whole agency", async () => {

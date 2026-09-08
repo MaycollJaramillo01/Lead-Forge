@@ -16,6 +16,7 @@ export const createCampaignSchema = z
     centerLat: z.number().min(-90).max(90).optional(),
     centerLon: z.number().min(-180).max(180).optional(),
     requirePhone: z.boolean().default(false),
+    requireLatinoAudienceSignal: z.boolean().default(false),
     dailyNicheKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     provider: z.enum(["overpass", "latino_construction"]).default("overpass"),
   })

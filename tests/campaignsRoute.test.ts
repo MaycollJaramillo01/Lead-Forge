@@ -82,4 +82,22 @@ describe("POST /api/campaigns", () => {
     expect(response.status).toBe(202);
     expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({ dailyNicheKey: "2026-07-20" }));
   });
+
+  it("passes the public Latino-audience evidence requirement", async () => {
+    const response = await POST(new Request("http://localhost/api/campaigns", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        industry: "restaurants",
+        country: "US",
+        city: "Miami",
+        state: "FL",
+        requireLatinoAudienceSignal: true,
+      }),
+    }));
+    expect(response.status).toBe(202);
+    expect(enqueueScrapeTask).toHaveBeenCalledWith(expect.objectContaining({
+      requireLatinoAudienceSignal: true,
+    }));
+  });
 });

@@ -101,9 +101,12 @@ export function prepareLead(
 export function filterLeadsForPersistence(
   leads: PreparedLead[],
   requirePhone: boolean,
+  requireLatinoAudienceSignal = false,
 ): PreparedLead[] {
-  if (!requirePhone) return leads;
-  return leads.filter((lead) => Boolean(lead.normalizedName && lead.normalizedPhone));
+  return leads.filter((lead) =>
+    (!requirePhone || Boolean(lead.normalizedName && lead.normalizedPhone)) &&
+    (!requireLatinoAudienceSignal || Boolean(lead.latinoSignal))
+  );
 }
 
 /** How long a business stays "already captured" and is skipped on re-scrape. */
@@ -131,10 +134,8 @@ export async function excludeRecentlySeen(
 ): Promise<PreparedLead[]> {
   const keys = [...new Set(leads.map((lead) => lead.entityKey).filter(Boolean))];
   if (!keys.length) return leads;
-  const sourceKeys = [...new Set(leads.flatMap((lead) => lead.identity.sourceKeys))];
   const phones = [...new Set(leads.map((lead) => lead.identity.phone).filter(Boolean))];
-  const domains = [...new Set(leads.map((lead) => lead.identity.domain).filter(Boolean))];
-  const addresses = [...new Set(leads.map((lead) => lead.identity.normalizedAddress).filter(Boolean))];
+  const websites = [...new Set(leads.map((lead) => lead.normalizedWebsite).filter(Boolean))];
   const names = [...new Set(leads.map((lead) => lead.identity.normalizedName).filter(Boolean))];
   const postals = [...new Set(leads.map((lead) => lead.identity.postalCode).filter(Boolean))];
   const cities = [...new Set(leads.map((lead) => lead.identity.city).filter(Boolean))];
@@ -150,11 +151,9 @@ export async function excludeRecentlySeen(
     FROM leads
     WHERE workspace_id = ${workspaceId}
       AND (
-        entity_key = ANY(${keys}::text[])
-        OR entity_source_keys && ${sourceKeys}::text[]
+        dedupe_key = ANY(${keys}::text[])
         OR phone_e164 = ANY(${phones}::text[])
-        OR canonical_domain = ANY(${domains}::text[])
-        OR normalized_address = ANY(${addresses}::text[])
+        OR website = ANY(${websites}::text[])
         OR postal_code = ANY(${postals}::text[])
         OR (
           normalized_name = ANY(${names}::text[])
@@ -460,6 +459,7 @@ async function auditDiscoveredLeads(
   leads: NormalizedLead[],
   requirePhone: boolean,
   workspaceId: string,
+  requireLatinoAudienceSignal = false,
 ): Promise<PreparedLead[]> {
   // Google Places remains a transient discovery surface. This fail-closed
   // guard prevents scripts or future callers from feeding live Maps content
@@ -511,7 +511,11 @@ async function auditDiscoveredLeads(
     // accidentally inserting a second entity under a new phone/domain key.
     return { ...enrichedLead, entityKey: lead.entityKey };
   });
-  return filterLeadsForPersistence(dedupeAndRankLeads(enriched), requirePhone);
+  return filterLeadsForPersistence(
+    dedupeAndRankLeads(enriched),
+    requirePhone,
+    requireLatinoAudienceSignal,
+  );
 }
 
 export function isPersistableDiscoveryLead(lead: NormalizedLead): boolean {
@@ -579,7 +583,7 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId: stri
       ${lead.audit ? new Date() : null}, NOW(), NOW(),
       ${workspaceId}
     )
-    ON CONFLICT (workspace_id, entity_key) WHERE entity_key IS NOT NULL DO UPDATE SET
+    ON CONFLICT (workspace_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
       name = COALESCE(NULLIF(EXCLUDED.name, ''), leads.name),
       normalized_name = COALESCE(NULLIF(EXCLUDED.normalized_name, ''), leads.normalized_name),
       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
@@ -649,6 +653,7 @@ export async function ingestDiscoveredLeads(
   taskId: string,
   leads: NormalizedLead[],
   requirePhone = false,
+  requireLatinoAudienceSignal = false,
 ): Promise<number> {
   const sql = getSql();
   const wsRows = await sql`SELECT workspace_id FROM scrape_tasks WHERE id = ${taskId} LIMIT 1`;
@@ -656,7 +661,12 @@ export async function ingestDiscoveredLeads(
   // Fail-closed: sin subcuenta no se puede ni deduplicar ni guardar aislado, y
   // seguir adelante mezclaria inventario entre clientes.
   if (!workspaceId) throw new Error(`La tarea ${taskId} no tiene subcuenta asignada`);
-  const ranked = await auditDiscoveredLeads(leads, requirePhone, workspaceId);
+  const ranked = await auditDiscoveredLeads(
+    leads,
+    requirePhone,
+    workspaceId,
+    requireLatinoAudienceSignal,
+  );
   for (const lead of ranked) await persistLead(taskId, lead, workspaceId);
   return ranked.length;
 }
@@ -702,7 +712,12 @@ export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
           source_stats = ${JSON.stringify({ strategy: discovery.strategy, sources: discovery.sourceStats })}::jsonb
       WHERE id = ${taskId}
     `;
-    await ingestDiscoveredLeads(taskId, discovery.leads, Boolean(input.requirePhone));
+    await ingestDiscoveredLeads(
+      taskId,
+      discovery.leads,
+      Boolean(input.requirePhone),
+      Boolean(input.requireLatinoAudienceSignal),
+    );
 
     const countRows = await sql`
       SELECT COUNT(*)::int AS count FROM task_leads WHERE task_id = ${taskId}

@@ -45,6 +45,11 @@ describe("latino construction targeting", () => {
       .toBe("nombre comercial en español: envios");
   });
 
+  it("acepta una oferta latinoamericana explícita en los tags públicos", () => {
+    expect(findLatinoAudienceSignal("El Patio", { cuisine: "mexican;regional" }))
+      .toBe("oferta pública latinoamericana: mexican");
+  });
+
   it("rotates four distinct markets per run", () => {
     const markets = marketsForSweep(new Date("2026-07-12T09:00:00Z"));
     expect(markets).toHaveLength(4);

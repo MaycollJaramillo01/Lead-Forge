@@ -62,6 +62,13 @@ const SPANISH_TRADE_SIGNALS = [
   "autos usados", "carros usados", "lote de carros",
 ] as const;
 
+const LATIN_CUISINE_SIGNALS = [
+  "latin american", "mexican", "peruvian", "colombian", "venezuelan",
+  "ecuadorian", "bolivian", "chilean", "argentinian", "cuban",
+  "salvadoran", "guatemalan", "honduran", "nicaraguan", "panamanian",
+  "puerto rican",
+] as const;
+
 /**
  * Finds public audience/language signals without inferring an owner's ethnicity
  * from their name. The result describes the marketing evidence, not identity.
@@ -79,6 +86,9 @@ export function findLatinoAudienceSignal(
 
   const explicit = EXPLICIT_AUDIENCE_SIGNALS.find((signal) => publicText.includes(signal));
   if (explicit) return `señal pública: ${explicit}`;
+  const cuisine = normalizeText(String(rawTags.cuisine ?? "")).replace(/_/g, " ");
+  const latinCuisine = LATIN_CUISINE_SIGNALS.find((signal) => cuisine.includes(signal));
+  if (latinCuisine) return `oferta pública latinoamericana: ${latinCuisine}`;
   // El código de idioma se busca SOLO en la etiqueta `language`, nunca en el
   // nombre del negocio: "spa" es el código ISO 639-2 del español, pero
   // tambien una palabra inglesa comun. Aplicarlo al nombre marcaba como

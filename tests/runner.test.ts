@@ -110,6 +110,16 @@ describe("task runner lead preparation", () => {
     expect(filterLeadsForPersistence([noPhone, contactable], true)).toEqual([contactable]);
     expect(filterLeadsForPersistence([noPhone, contactable], false)).toHaveLength(2);
   });
+
+  it("persists only explicit public Latino-audience signals when requested", () => {
+    const generic = prepareLead(lead());
+    const signaled = prepareLead(
+      lead({ source_id: "node/2", business_name: "Mercado Latino" }),
+      null,
+      "señal pública: latino",
+    );
+    expect(filterLeadsForPersistence([generic, signaled], false, true)).toEqual([signaled]);
+  });
 });
 
 describe("shouldFailDiscovery", () => {

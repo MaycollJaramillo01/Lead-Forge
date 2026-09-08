@@ -17,6 +17,7 @@ export interface ScrapeTaskPayload {
   centerLat?: number;
   centerLon?: number;
   requirePhone?: boolean;
+  requireLatinoAudienceSignal?: boolean;
   dailyNicheKey?: string;
   /** Fecha (YYYY-MM-DD) de la corrida de captura en volumen que la encoló. */
   volumeBatchKey?: string;

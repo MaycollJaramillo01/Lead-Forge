@@ -46,6 +46,7 @@ export async function POST(req: Request) {
       centerLat: data.centerLat,
       centerLon: data.centerLon,
       requirePhone: data.requirePhone,
+      requireLatinoAudienceSignal: data.requireLatinoAudienceSignal,
       dailyNicheKey: data.dailyNicheKey,
       workspaceId,
     });
