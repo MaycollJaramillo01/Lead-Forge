@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dedupeAndRankLeads,
   filterLeadsForPersistence,
+  isPersistableDiscoveryLead,
   prepareLead,
   shouldFailDiscovery,
 } from "@/lib/tasks/runner";
@@ -56,7 +57,7 @@ describe("task runner lead preparation", () => {
     const prepared = prepareLead(lead());
     expect(prepared.normalizedName).toBe("acme roofing");
     expect(prepared.normalizedPhone).toBe("+12145550100");
-    expect(prepared.dedupeKey).toBe("acme-roofing|75201|5550100");
+    expect(prepared.entityKey).toBe("phone:+12145550100");
     expect(prepared.score.priority).toBe("hot");
     expect(prepared.score.recommendedService).toBe("website");
   });
@@ -75,6 +76,18 @@ describe("task runner lead preparation", () => {
     const ranked = dedupeAndRankLeads([healthy, broken]);
     expect(ranked).toHaveLength(1);
     expect(ranked[0].score.opportunityScore).toBe(broken.score.opportunityScore);
+  });
+
+  it("merges complementary fields from the same entity across sources", () => {
+    const siteOnly = prepareLead(lead({ source_id: "node/2", phone: "", website: "acme.example" }));
+    const phoneOnly = prepareLead(lead({ source: "chamber_directory", source_id: "member/9", website: "" }));
+    const [merged] = dedupeAndRankLeads([siteOnly, phoneOnly]);
+    expect(merged.normalizedPhone).toBe("+12145550100");
+    expect(merged.normalizedWebsite).toBe("https://acme.example");
+    expect(merged.raw.raw_tags.entitySources).toEqual(expect.objectContaining({
+      openstreetmap: "node/2",
+      chamber_directory: "member/9",
+    }));
   });
 
   it("ranks contactable opportunities before uncontactable records", () => {
@@ -113,5 +126,12 @@ describe("shouldFailDiscovery", () => {
   // Un fallo parcial con resultados sigue siendo una captura válida.
   it("no marca error si algo se trajo, aunque una fuente fallara", () => {
     expect(shouldFailDiscovery(12, 1)).toBe(false);
+  });
+});
+
+describe("persistent-source policy", () => {
+  it("keeps Google Places results transient", () => {
+    expect(isPersistableDiscoveryLead(lead({ source: "google_places" }))).toBe(false);
+    expect(isPersistableDiscoveryLead(lead({ source: "openstreetmap" }))).toBe(true);
   });
 });

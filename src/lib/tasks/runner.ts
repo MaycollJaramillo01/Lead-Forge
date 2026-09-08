@@ -1,25 +1,27 @@
 import { getSql } from "@/lib/db";
+import {
+  buildEntityIdentity,
+  identitiesMatch,
+  mergeNormalizedLeads,
+  type EntityIdentity,
+} from "@/lib/entity-resolution";
 import { runAudit, type AuditResult } from "@/lib/audit";
 import { isSmallBusinessLead } from "@/lib/markets/chains";
 import { findLatinoAudienceSignal } from "@/lib/markets/latinoConstruction";
-import {
-  buildDedupeKey,
-  normalizeName,
-  normalizePhone,
-  normalizeWebsite,
-  normalizeZip,
-} from "@/lib/normalize";
+import { normalizeWebsite, normalizeZip } from "@/lib/normalize";
 import { businessFeedProvider } from "@/lib/providers/businessFeed";
 import { chamberDirectoryProvider } from "@/lib/providers/chamberDirectory";
 import { geoapifyProvider, geocodeCity, geocodeZip } from "@/lib/providers/geoapify";
-import { discoverPlaces, googlePlacesEnabled } from "@/lib/providers/googlePlaces";
 import { licenseRegistryProvider } from "@/lib/providers/licenseRegistry";
 import { overpassProvider } from "@/lib/providers/overpass";
+import {
+  buildDiscoveryPlan,
+  type PersistentDiscoverySource,
+} from "@/lib/providers/routing";
 import { structuredDataProvider } from "@/lib/providers/structuredData";
 import type { DiscoveryParams, NormalizedLead } from "@/lib/providers/types";
 import { computeOpportunityScore, type OpportunityScoreResult } from "@/lib/scoring";
 import { resolveLeadTimeZone } from "@/lib/outreach/channel";
-import { withinDailyBudget } from "@/lib/usage/log";
 import type { ScrapeTaskPayload } from "./service";
 
 export interface PreparedLead {
@@ -28,7 +30,8 @@ export interface PreparedLead {
   normalizedPhone: string;
   normalizedWebsite: string;
   normalizedZip: string;
-  dedupeKey: string;
+  entityKey: string;
+  identity: EntityIdentity;
   audit: AuditResult | null;
   score: OpportunityScoreResult;
   latinoSignal: string | null;
@@ -57,8 +60,9 @@ export function prepareLead(
   latinoSignal: string | null = null,
   phoneSource: string | null = null,
 ): PreparedLead {
-  const normalizedName = normalizeName(raw.business_name);
-  const normalizedPhone = normalizePhone(raw.phone, raw.country);
+  const identity = buildEntityIdentity(raw);
+  const normalizedName = identity.normalizedName;
+  const normalizedPhone = identity.phone;
   const normalizedWebsite = normalizeWebsite(raw.website);
   const normalizedZip = normalizeZip(raw.zip, raw.country);
   const signals = auditSignals(audit);
@@ -84,7 +88,8 @@ export function prepareLead(
     normalizedPhone,
     normalizedWebsite,
     normalizedZip,
-    dedupeKey: buildDedupeKey(raw.business_name, normalizedZip, normalizedPhone, raw.country, raw.city),
+    entityKey: identity.entityKey,
+    identity,
     audit,
     score,
     latinoSignal,
@@ -124,69 +129,191 @@ export async function excludeRecentlySeen(
   leads: PreparedLead[],
   workspaceId: string,
 ): Promise<PreparedLead[]> {
-  if (DEDUP_WINDOW_DAYS <= 0) return leads;
-  const keys = [...new Set(leads.map((lead) => lead.dedupeKey).filter(Boolean))];
+  const keys = [...new Set(leads.map((lead) => lead.entityKey).filter(Boolean))];
   if (!keys.length) return leads;
+  const sourceKeys = [...new Set(leads.flatMap((lead) => lead.identity.sourceKeys))];
+  const phones = [...new Set(leads.map((lead) => lead.identity.phone).filter(Boolean))];
+  const domains = [...new Set(leads.map((lead) => lead.identity.domain).filter(Boolean))];
+  const addresses = [...new Set(leads.map((lead) => lead.identity.normalizedAddress).filter(Boolean))];
+  const names = [...new Set(leads.map((lead) => lead.identity.normalizedName).filter(Boolean))];
+  const postals = [...new Set(leads.map((lead) => lead.identity.postalCode).filter(Boolean))];
+  const cities = [...new Set(leads.map((lead) => lead.identity.city).filter(Boolean))];
   const sql = getSql();
   const rows = (await sql`
-    SELECT dedupe_key,
+    SELECT id, entity_key, dedupe_key, source, name, source_metadata, entity_sources,
+      entity_source_keys,
+      phone_e164, website, address, city, region, postal_code, country, last_seen_at,
+      canonical_domain, normalized_address,
       (phone_e164 IS NULL) AS stored_sin_telefono,
       (NULLIF(website, '') IS NULL) AS stored_sin_web,
       (NULLIF(email, '') IS NULL) AS stored_sin_email
     FROM leads
-    WHERE dedupe_key = ANY(${keys}::text[])
-      AND workspace_id = ${workspaceId}
-      AND last_seen_at >= NOW() - make_interval(days => ${DEDUP_WINDOW_DAYS})
+    WHERE workspace_id = ${workspaceId}
+      AND (
+        entity_key = ANY(${keys}::text[])
+        OR entity_source_keys && ${sourceKeys}::text[]
+        OR phone_e164 = ANY(${phones}::text[])
+        OR canonical_domain = ANY(${domains}::text[])
+        OR normalized_address = ANY(${addresses}::text[])
+        OR postal_code = ANY(${postals}::text[])
+        OR (
+          normalized_name = ANY(${names}::text[])
+          AND LOWER(COALESCE(city, '')) = ANY(${cities}::text[])
+        )
+      )
   `) as Array<Record<string, unknown>>;
-  const seen = new Map(rows.map((row) => [String(row.dedupe_key), row]));
-  return leads.filter((lead) => {
-    const stored = seen.get(lead.dedupeKey);
-    if (!stored) return true;
-    return (
-      (Boolean(stored.stored_sin_telefono) && Boolean(lead.normalizedPhone)) ||
-      (Boolean(stored.stored_sin_web) && Boolean(lead.normalizedWebsite)) ||
-      (Boolean(stored.stored_sin_email) && Boolean(lead.raw.email?.trim()))
-    );
+  const stored = rows.map((row) => ({ row, identity: identityFromStoredRow(row) }));
+  const cutoff = Date.now() - DEDUP_WINDOW_DAYS * 86_400_000;
+
+  return leads.flatMap((lead) => {
+    const matched = stored.find((candidate) => identitiesMatch(lead.identity, candidate.identity));
+    if (!matched) return [lead];
+    const entityKey = String(matched.row.entity_key ?? matched.row.dedupe_key ?? lead.entityKey);
+    const contributesData =
+      (Boolean(matched.row.stored_sin_telefono) && Boolean(lead.normalizedPhone)) ||
+      (Boolean(matched.row.stored_sin_web) && Boolean(lead.normalizedWebsite)) ||
+      (Boolean(matched.row.stored_sin_email) && Boolean(lead.raw.email?.trim()));
+    const seenAt = new Date(String(matched.row.last_seen_at ?? 0)).getTime();
+    if (
+      DEDUP_WINDOW_DAYS > 0 &&
+      Number.isFinite(seenAt) &&
+      seenAt >= cutoff &&
+      !contributesData
+    ) return [];
+    return [{ ...lead, entityKey }];
   });
 }
 
-/** Pure in-batch dedupe and sales-priority ordering. */
+function identityFromStoredRow(row: Record<string, unknown>): EntityIdentity {
+  const source = String(row.source ?? "legacy");
+  const entitySources = row.entity_sources && typeof row.entity_sources === "object"
+    ? row.entity_sources as Record<string, unknown>
+    : {};
+  const metadata = row.source_metadata && typeof row.source_metadata === "object"
+    ? row.source_metadata as Record<string, unknown>
+    : {};
+  return buildEntityIdentity({
+    source,
+    source_id: String(entitySources[source] ?? metadata.sourceId ?? row.id ?? ""),
+    business_name: String(row.name ?? ""),
+    category: "",
+    industry: "",
+    address: String(row.address ?? ""),
+    city: String(row.city ?? ""),
+    state: String(row.region ?? ""),
+    zip: String(row.postal_code ?? ""),
+    country: (row.country ?? "US") as NormalizedLead["country"],
+    phone: String(row.phone_e164 ?? ""),
+    website: String(row.website ?? ""),
+    email: "",
+    latitude: "",
+    longitude: "",
+    raw_tags: { entitySources },
+    captured_at: new Date(0).toISOString(),
+  });
+}
+
+function informationCount(lead: PreparedLead): number {
+  return [
+    lead.normalizedPhone,
+    lead.normalizedWebsite,
+    lead.raw.email,
+    lead.raw.address,
+    lead.raw.city,
+    lead.raw.zip,
+    lead.raw.latitude,
+    lead.raw.longitude,
+  ].filter(Boolean).length;
+}
+
+function mergePreparedLeads(left: PreparedLead, right: PreparedLead): PreparedLead {
+  const leftInformation = informationCount(left);
+  const rightInformation = informationCount(right);
+  const primary = leftInformation > rightInformation ||
+      (leftInformation === rightInformation && left.score.opportunityScore >= right.score.opportunityScore)
+    ? left
+    : right;
+  const secondary = primary === left ? right : left;
+  const raw = mergeNormalizedLeads(primary.raw, secondary.raw);
+  const audit = primary.audit ?? secondary.audit;
+  const merged = prepareLead(
+    raw,
+    audit,
+    primary.latinoSignal ?? secondary.latinoSignal,
+    raw.phone === primary.raw.phone ? primary.phoneSource : secondary.phoneSource,
+  );
+  return { ...merged, entityKey: left.entityKey };
+}
+
+/** Pure in-batch entity resolution, field merge and sales-priority ordering. */
 export function dedupeAndRankLeads(leads: PreparedLead[]): PreparedLead[] {
-  const bestByKey = new Map<string, PreparedLead>();
-  for (const lead of leads) {
-    if (!lead.normalizedName) continue;
-    const current = bestByKey.get(lead.dedupeKey);
-    if (!current || lead.score.opportunityScore > current.score.opportunityScore) {
-      bestByKey.set(lead.dedupeKey, lead);
+  const candidates = leads.filter((lead) => Boolean(lead.normalizedName));
+  const parent = candidates.map((_, index) => index);
+  const find = (index: number): number => {
+    let current = index;
+    while (parent[current] !== current) {
+      parent[current] = parent[parent[current]];
+      current = parent[current];
     }
+    return current;
+  };
+  const union = (left: number, right: number): void => {
+    const a = find(left);
+    const b = find(right);
+    if (a !== b) parent[b] = a;
+  };
+  const indexesBySignal = new Map<string, number[]>();
+  const signalKeys = (identity: EntityIdentity): string[] => {
+    const locality = identity.postalCode || `${identity.state}:${identity.city}`;
+    return [
+      ...identity.sourceKeys.map((key) => `source:${key}`),
+      identity.phone ? `phone:${identity.phone}` : "",
+      identity.domain ? `domain:${identity.domain}` : "",
+      identity.normalizedAddress ? `address:${identity.normalizedAddress}` : "",
+      locality ? `name:${locality}:${identity.normalizedName}` : "",
+      identity.postalCode && identity.city
+        ? `fuzzy:${identity.postalCode}:${identity.city}`
+        : "",
+    ].filter(Boolean);
+  };
+
+  candidates.forEach((lead, index) => {
+    const keys = signalKeys(lead.identity);
+    const possible = new Set<number>();
+    for (const key of keys) for (const previous of indexesBySignal.get(key) ?? []) possible.add(previous);
+    for (const previous of possible) {
+      if (identitiesMatch(candidates[previous].identity, lead.identity)) union(previous, index);
+    }
+    for (const key of keys) {
+      const indexes = indexesBySignal.get(key) ?? [];
+      indexes.push(index);
+      indexesBySignal.set(key, indexes);
+    }
+  });
+
+  const mergedByRoot = new Map<number, PreparedLead>();
+  candidates.forEach((lead, index) => {
+    const root = find(index);
+    const current = mergedByRoot.get(root);
+    mergedByRoot.set(root, current ? mergePreparedLeads(current, lead) : lead);
+  });
+  const entities = [...mergedByRoot.values()];
+  for (const lead of entities) {
+    // Keep source aliases from every transitive match available to persistence.
+    lead.identity = buildEntityIdentity(lead.raw);
   }
-  return [...bestByKey.values()].sort((a, b) =>
+  return entities.sort((a, b) =>
     b.score.opportunityScore - a.score.opportunityScore ||
     b.score.contactabilityScore - a.score.contactabilityScore ||
     a.raw.business_name.localeCompare(b.raw.business_name),
   );
 }
 
-/**
- * Rubros donde OpenStreetMap no tiene el dato en EE. UU.: los oficios se
- * etiquetan con craft=* y esa práctica es europea, no norteamericana. Medido
- * contra producción (90 días): painting 0,3 leads/tarea, roofing 1,1,
- * plumbing 1,5 — contra restaurants 281 y beauty 68.
- */
-const OSM_BLIND_INDUSTRIES = new Set([
-  "roofing", "hvac", "plumbing", "painting", "flooring", "remodeling", "framing",
-  "landscaping", "contractors", "cleaning", "junk_car_removal",
-  "moving_hauling", "tax_prep", "money_services",
-]);
-
-/** Debajo de esto la tarea se considera vacía y vale gastar una consulta. */
-const PLACES_TOPUP_THRESHOLD = Math.max(
+/** Below this, a directory-first trade search activates its OSM fallback. */
+const PERSISTENT_SOURCE_FALLBACK_THRESHOLD = Math.max(
   0,
-  Number(process.env.GOOGLE_PLACES_TOPUP_THRESHOLD ?? "15"),
+  Number(process.env.PERSISTENT_SOURCE_FALLBACK_THRESHOLD ?? "15"),
 );
-
-/** 30/día × 30 días = las 900 de BUDGET_GOOGLE_PLACES_MONTHLY, repartidas. */
-const PLACES_DAILY_CAP = 30;
 
 /**
  * Cero leads CON alguna fuente caída no es un mercado vacío: es una fuente que
@@ -201,7 +328,64 @@ export function shouldFailDiscovery(found: number, failed: number): boolean {
   return found === 0 && failed > 0;
 }
 
-async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
+interface SourceRunStat {
+  status: "fulfilled" | "rejected" | "skipped";
+  leads: number;
+  error?: string;
+}
+
+interface DiscoveryResult {
+  leads: NormalizedLead[];
+  sources: PersistentDiscoverySource[];
+  sourceStats: Record<string, SourceRunStat>;
+  strategy: "osm_dense" | "directory_first";
+}
+
+async function runSourceBatch(
+  sources: PersistentDiscoverySource[],
+  params: DiscoveryParams,
+  geoapifyParams: DiscoveryParams,
+): Promise<{
+  leads: NormalizedLead[];
+  failures: unknown[];
+  stats: Record<string, SourceRunStat>;
+}> {
+  const request = (source: PersistentDiscoverySource): Promise<NormalizedLead[]> => {
+    switch (source) {
+      case "openstreetmap": return overpassProvider.discover(params);
+      case "geoapify":
+        return geoapifyParams.bbox || (geoapifyParams.center && geoapifyParams.radiusKm)
+          ? geoapifyProvider.discover(geoapifyParams)
+          : Promise.resolve([]);
+      case "structured_data": return structuredDataProvider.discover(params);
+      case "chamber_directory": return chamberDirectoryProvider.discover(params);
+      case "license_registry": return licenseRegistryProvider.discover(params);
+      case "business_feed": return businessFeedProvider.discover(params);
+    }
+  };
+
+  const settled = await Promise.allSettled(sources.map((source) => request(source)));
+  const leads: NormalizedLead[] = [];
+  const failures: unknown[] = [];
+  const stats: Record<string, SourceRunStat> = {};
+  settled.forEach((result, index) => {
+    const source = sources[index];
+    if (result.status === "fulfilled") {
+      leads.push(...result.value);
+      stats[source] = { status: "fulfilled", leads: result.value.length };
+    } else {
+      failures.push(result.reason);
+      stats[source] = {
+        status: "rejected",
+        leads: 0,
+        error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+      };
+    }
+  });
+  return { leads, failures, stats };
+}
+
+async function discover(input: ScrapeTaskPayload): Promise<DiscoveryResult> {
   const params: DiscoveryParams = {
     industry: input.industry,
     country: input.country ?? "US",
@@ -220,92 +404,56 @@ async function discover(input: ScrapeTaskPayload): Promise<NormalizedLead[]> {
     params.bbox = bbox;
   }
 
-  // Overpass resolves a bare city by administrative-boundary name (precise,
-  // avoids homonym cities) and must keep using `params` untouched. Geoapify
-  // has no such lookup, so give it its own resolved bbox — otherwise every
-  // city-based task (the entire automated pipeline: daily niche, sweeps,
-  // stress tests) never reaches Geoapify at all, regardless of budget/key.
+  const plan = buildDiscoveryPlan(params);
+
+  // Overpass keeps the administrative area while Geoapify gets a separate
+  // geocoded bbox; feeding that rectangle back into OSM would reintroduce
+  // homonym and boundary errors.
   let geoapifyParams = params;
   if (
-    !params.bbox && !params.center && input.city && process.env.GEOAPIFY_API_KEY &&
-    (await withinDailyBudget("geoapify", "BUDGET_GEOAPIFY_DAILY"))
+    plan.allSources.includes("geoapify") &&
+    !params.bbox && !params.center && input.city
   ) {
     const cityBbox = await geocodeCity(input.city, input.state, input.country ?? "US");
     if (cityBbox) geoapifyParams = { ...params, bbox: cityBbox };
   }
 
-  const requests: Array<Promise<NormalizedLead[]>> = [overpassProvider.discover(params)];
-  if (process.env.GEOAPIFY_API_KEY && (geoapifyParams.bbox || geoapifyParams.center)) {
-    requests.push(geoapifyProvider.discover(geoapifyParams));
+  const primary = await runSourceBatch(plan.primary, params, geoapifyParams);
+  const successful = [...primary.leads];
+  const failures = [...primary.failures];
+  const sourceStats: Record<string, SourceRunStat> = { ...primary.stats };
+  const attempted = [...plan.primary];
+
+  if (plan.fallback.length && successful.length < PERSISTENT_SOURCE_FALLBACK_THRESHOLD) {
+    const fallback = await runSourceBatch(plan.fallback, params, geoapifyParams);
+    successful.push(...fallback.leads);
+    failures.push(...fallback.failures);
+    Object.assign(sourceStats, fallback.stats);
+    attempted.push(...plan.fallback);
+  } else {
+    for (const source of plan.fallback) sourceStats[source] = { status: "skipped", leads: 0 };
   }
-  // No-API scrapers (structured data, chamber directories, license
-  // registries, business feeds): each reads its own env-configured source
-  // list and is a same-tick no-op ([] with zero fetches) until sources are
-  // added, so they're always safe to include. See docs/no-api-scraping.md.
-  requests.push(
-    structuredDataProvider.discover(params),
-    chamberDirectoryProvider.discover(params),
-    licenseRegistryProvider.discover(params),
-    businessFeedProvider.discover(params),
-  );
-  const settled = await Promise.allSettled(requests);
-  const successful: NormalizedLead[] = settled
-    .filter((result): result is PromiseFulfilledResult<NormalizedLead[]> => result.status === "fulfilled")
-    .flatMap((result) => result.value);
-  // Un fallo parcial cerraba la tarea en 'completed' con menos leads y sin
-  // rastro de qué fuente se cayó: quedaba como si el mercado estuviera vacío.
-  const failures = settled.filter(
-    (result): result is PromiseRejectedResult => result.status === "rejected",
-  );
+
   if (failures.length) {
     console.warn("[discover] fuentes caídas", {
       industry: input.industry,
       location: [input.city, input.state, input.zip].filter(Boolean).join(", "),
       failed: failures.length,
-      total: settled.length,
-      errors: failures.map((failure) =>
-        failure.reason instanceof Error ? failure.reason.message : String(failure.reason),
-      ),
+      total: attempted.length,
+      errors: failures.map((failure) => failure instanceof Error ? failure.message : String(failure)),
     });
   }
-  // Refuerzo con Google Places SOLO donde OSM es ciego. Medido: craft=roofer
-  // tiene 5.944 objetos en todo el planeta, así que en EE. UU. los oficios no
-  // están mapeados y la tarea cierra en ~0 por más que se afine la consulta.
-  // No se dispara en los rubros densos (restaurants rinde 281 leads/tarea por
-  // OSM): el cupo son 1.000 llamadas/mes y gastarlo ahí lo agota en un día
-  // dejando a los oficios sin nada. Una sola consulta por tarea, con tope
-  // diario propio para que las 900 del mes se repartan y no se quemen juntas.
-  if (
-    googlePlacesEnabled() &&
-    OSM_BLIND_INDUSTRIES.has(input.industry) &&
-    successful.length < PLACES_TOPUP_THRESHOLD &&
-    (await withinDailyBudget("google_places", "BUDGET_GOOGLE_PLACES_DAILY", PLACES_DAILY_CAP))
-  ) {
-    try {
-      successful.push(...(await discoverPlaces(params, 1)));
-    } catch (error) {
-      // El refuerzo es aditivo: que Places falle o se quede sin cupo no puede
-      // tumbar una tarea que ya trajo lo suyo por las demás fuentes.
-      console.warn("[discover] refuerzo Places no disponible", {
-        industry: input.industry,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
 
-  // Ver shouldFailDiscovery: cero leads CON una fuente caída no es un mercado
-  // vacío, es una fuente que no respondió.
-  //
-  // Va DESPUÉS del refuerzo a propósito. Estaba antes, y entonces una tarea de
-  // oficio en la que Overpass devolvía 500 (medido: la consulta amplia sobre
-  // una ciudad grande los devuelve la mitad de las veces) estallaba sin llegar
-  // nunca a Places — el refuerzo se saltaba justo en el caso para el que
-  // existe, el de quedarse sin ninguna otra fuente.
   if (shouldFailDiscovery(successful.length, failures.length)) {
-    throw failures[0]!.reason ?? new Error("Las fuentes de descubrimiento no respondieron");
+    throw failures[0] ?? new Error("Las fuentes de descubrimiento no respondieron");
   }
 
-  return successful;
+  return {
+    leads: successful,
+    sources: [...new Set(attempted)],
+    sourceStats,
+    strategy: plan.strategy,
+  };
 }
 
 async function auditDiscoveredLeads(
@@ -313,9 +461,13 @@ async function auditDiscoveredLeads(
   requirePhone: boolean,
   workspaceId: string,
 ): Promise<PreparedLead[]> {
+  // Google Places remains a transient discovery surface. This fail-closed
+  // guard prevents scripts or future callers from feeding live Maps content
+  // into the persistent ingestion path.
+  const persistable = leads.filter(isPersistableDiscoveryLead);
   // El nicho son PyMEs: las cadenas nacionales (Home Depot, Walmart, etc.)
   // se descartan antes de gastar auditorías o cupo de PageSpeed en ellas.
-  const independents = leads.filter((raw) => isSmallBusinessLead(raw));
+  const independents = persistable.filter((raw) => isSmallBusinessLead(raw));
   // Toda tarea (no solo el sweep "latino_construction") revisa evidencia
   // pública de audiencia latina/español, para captar el máximo público
   // latino posible en cualquier industria, no solo construcción.
@@ -337,24 +489,33 @@ async function auditDiscoveredLeads(
   for (let index = 0; index < websites.length; index += 2) {
     const batch = websites.slice(index, index + 2);
     const audits = await Promise.all(batch.map((lead) => runAudit(lead.normalizedWebsite)));
-    audits.forEach((audit, offset) => auditByKey.set(batch[offset].dedupeKey, audit));
+    audits.forEach((audit, offset) => auditByKey.set(batch[offset].entityKey, audit));
   }
 
   const enriched = ranked.map((lead) => {
-    const audit = auditByKey.get(lead.dedupeKey) ?? null;
+    const audit = auditByKey.get(lead.entityKey) ?? null;
     const websitePhone = !lead.normalizedPhone ? audit?.publicPhone : null;
     const raw = websitePhone ? { ...lead.raw, phone: websitePhone } : lead.raw;
     // Señal latina v2: si el nombre no la delató pero el sitio sí atiende en
     // español, vale igual — es justamente el "Mike's Auto Repair" de dueño
     // latino con web bilingüe que la detección por nombre pierde.
-    return prepareLead(
+    const enrichedLead = prepareLead(
       raw,
       audit,
       lead.latinoSignal ?? audit?.spanishSignal ?? null,
       websitePhone ? "official_website" : lead.phoneSource,
     );
+    // excludeRecentlySeen may have resolved this capture to an older entity
+    // whose durable key predates stronger data found by the website audit.
+    // Keep that key so enrichment updates the existing row instead of
+    // accidentally inserting a second entity under a new phone/domain key.
+    return { ...enrichedLead, entityKey: lead.entityKey };
   });
   return filterLeadsForPersistence(dedupeAndRankLeads(enriched), requirePhone);
+}
+
+export function isPersistableDiscoveryLead(lead: NormalizedLead): boolean {
+  return lead.source !== "google_places";
 }
 
 // workspaceId es obligatorio: es parte de la clave de conflicto del upsert. Con
@@ -365,9 +526,18 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId: stri
   const category = lead.latinoSignal
     ? `${lead.raw.category} · ${lead.latinoSignal}`
     : lead.raw.category;
+  const existingSources = lead.raw.raw_tags.entitySources;
+  const entitySources = {
+    ...(existingSources && typeof existingSources === "object" && !Array.isArray(existingSources)
+      ? existingSources as Record<string, string>
+      : {}),
+    [lead.raw.source]: lead.raw.source_id,
+  };
   const savedRows = await sql`
     INSERT INTO leads (
-      task_id, source, name, normalized_name, dedupe_key,
+      task_id, source, name, normalized_name, dedupe_key, entity_key,
+      canonical_domain, normalized_address, entity_sources, entity_source_keys,
+      entity_resolution_version,
       phone, website, email, street, city, region, postal_code, address,
       phone_e164, phone_timezone,
       category, source_url, keyword, location, country, is_active,
@@ -376,7 +546,10 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId: stri
       score_breakdown, score_version, audit_data, source_metadata,
       audited_at, last_seen_at, updated_at, workspace_id
     ) VALUES (
-      ${taskId}, ${lead.raw.source}, ${lead.raw.business_name}, ${lead.normalizedName}, ${lead.dedupeKey},
+      ${taskId}, ${lead.raw.source}, ${lead.raw.business_name}, ${lead.normalizedName},
+      ${lead.entityKey}, ${lead.entityKey}, ${lead.identity.domain || null},
+      ${lead.identity.normalizedAddress || null}, ${JSON.stringify(entitySources)}::jsonb,
+      ${lead.identity.sourceKeys}::text[], 2,
       ${lead.normalizedPhone || null}, ${lead.normalizedWebsite || null}, ${lead.raw.email || null},
       ${lead.raw.address || null}, ${lead.raw.city || null}, ${lead.raw.state || null},
       ${lead.normalizedZip || null}, ${lead.raw.address || null},
@@ -406,22 +579,43 @@ async function persistLead(taskId: string, lead: PreparedLead, workspaceId: stri
       ${lead.audit ? new Date() : null}, NOW(), NOW(),
       ${workspaceId}
     )
-    -- La clave de conflicto incluye la subcuenta a propósito. Con UNIQUE sobre
-    -- dedupe_key a secas, el segundo cliente que captaba el mismo negocio
-    -- pisaba la fila del primero en vez de crear la suya, y nunca veía el lead.
-    ON CONFLICT (workspace_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO UPDATE SET
+    ON CONFLICT (workspace_id, entity_key) WHERE entity_key IS NOT NULL DO UPDATE SET
+      name = COALESCE(NULLIF(EXCLUDED.name, ''), leads.name),
+      normalized_name = COALESCE(NULLIF(EXCLUDED.normalized_name, ''), leads.normalized_name),
       phone = COALESCE(NULLIF(EXCLUDED.phone, ''), leads.phone),
       phone_e164 = COALESCE(NULLIF(EXCLUDED.phone_e164, ''), leads.phone_e164),
       phone_timezone = COALESCE(EXCLUDED.phone_timezone, leads.phone_timezone),
       website = COALESCE(NULLIF(EXCLUDED.website, ''), leads.website),
       email = COALESCE(NULLIF(EXCLUDED.email, ''), leads.email),
-      source_metadata = EXCLUDED.source_metadata,
-      opportunity_score = EXCLUDED.opportunity_score,
-      website_fit_score = EXCLUDED.website_fit_score,
-      ads_fit_score = EXCLUDED.ads_fit_score,
-      contactability_score = EXCLUDED.contactability_score,
-      opportunity_band = EXCLUDED.opportunity_band,
-      score_breakdown = EXCLUDED.score_breakdown,
+      street = COALESCE(NULLIF(EXCLUDED.street, ''), leads.street),
+      address = COALESCE(NULLIF(EXCLUDED.address, ''), leads.address),
+      city = COALESCE(NULLIF(EXCLUDED.city, ''), leads.city),
+      region = COALESCE(NULLIF(EXCLUDED.region, ''), leads.region),
+      postal_code = COALESCE(NULLIF(EXCLUDED.postal_code, ''), leads.postal_code),
+      latitude = COALESCE(EXCLUDED.latitude, leads.latitude),
+      longitude = COALESCE(EXCLUDED.longitude, leads.longitude),
+      canonical_domain = COALESCE(NULLIF(EXCLUDED.canonical_domain, ''), leads.canonical_domain),
+      normalized_address = COALESCE(NULLIF(EXCLUDED.normalized_address, ''), leads.normalized_address),
+      entity_sources = COALESCE(leads.entity_sources, '{}'::jsonb) || EXCLUDED.entity_sources,
+      entity_source_keys = ARRAY(
+        SELECT DISTINCT source_key
+        FROM unnest(leads.entity_source_keys || EXCLUDED.entity_source_keys) AS source_key
+        ORDER BY source_key
+      ),
+      entity_resolution_version = EXCLUDED.entity_resolution_version,
+      source_metadata = COALESCE(leads.source_metadata, '{}'::jsonb) || EXCLUDED.source_metadata,
+      opportunity_score = GREATEST(leads.opportunity_score, EXCLUDED.opportunity_score),
+      website_fit_score = GREATEST(leads.website_fit_score, EXCLUDED.website_fit_score),
+      ads_fit_score = GREATEST(leads.ads_fit_score, EXCLUDED.ads_fit_score),
+      contactability_score = GREATEST(leads.contactability_score, EXCLUDED.contactability_score),
+      opportunity_band = CASE
+        WHEN EXCLUDED.opportunity_score >= leads.opportunity_score THEN EXCLUDED.opportunity_band
+        ELSE leads.opportunity_band
+      END,
+      score_breakdown = CASE
+        WHEN EXCLUDED.opportunity_score >= leads.opportunity_score THEN EXCLUDED.score_breakdown
+        ELSE leads.score_breakdown
+      END,
       score_version = EXCLUDED.score_version,
       audit_data = COALESCE(EXCLUDED.audit_data, leads.audit_data),
       audited_at = COALESCE(EXCLUDED.audited_at, leads.audited_at),
@@ -501,8 +695,14 @@ export async function executeScrapeTask(taskId: string): Promise<TaskResult> {
           review_reason = NULL, finished_at = NULL
       WHERE id = ${taskId}
     `;
-    const discovered = await discover(input);
-    await ingestDiscoveredLeads(taskId, discovered, Boolean(input.requirePhone));
+    const discovery = await discover(input);
+    await sql`
+      UPDATE scrape_tasks
+      SET sources = ${discovery.sources},
+          source_stats = ${JSON.stringify({ strategy: discovery.strategy, sources: discovery.sourceStats })}::jsonb
+      WHERE id = ${taskId}
+    `;
+    await ingestDiscoveredLeads(taskId, discovery.leads, Boolean(input.requirePhone));
 
     const countRows = await sql`
       SELECT COUNT(*)::int AS count FROM task_leads WHERE task_id = ${taskId}

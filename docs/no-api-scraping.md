@@ -1,11 +1,18 @@
 # Descubrimiento sin API
 
-Por qué: el descubrimiento persistente hoy depende de Overpass público y,
-opcionalmente, Geoapify — ambos con cuota o disponibilidad fuera de nuestro
-control (ver `docs/overpass-self-hosting.md`: 29% de éxito real medido en
-producción). Estas cuatro fuentes agregan descubrimiento que no depende de
-ninguna API de terceros: leen HTML/XML público directamente, con axios +
-cheerio (ya usados por `src/lib/audit`), no una API con cuota o clave.
+Por qué: el descubrimiento persistente enruta fuentes según mercado y rubro.
+OpenStreetMap/Overpass sigue siendo primario en categorías densas; los oficios
+de EE. UU. con cobertura débil se consultan primero en cámaras, registros de
+establecimientos, directorios estructurados y feeds comerciales configurados,
+con Geoapify y OSM como respaldo según disponibilidad. Las cuatro fuentes de
+este documento no dependen de una API con cuota o clave: leen HTML/XML público
+directamente, con axios + cheerio (ya usados por `src/lib/audit`).
+
+Todos los conectores fallan de forma cerrada respecto a geografía: una tarea
+con ciudad, estado o código postal solo acepta resultados que puedan demostrar
+esa misma ubicación mediante el registro o el alcance explícito de la fuente.
+Una coordenada por sí sola no autoriza persistir resultados de un directorio
+sin evidencia textual de localidad.
 
 Las cuatro viven en `src/lib/providers/` junto a Overpass/Geoapify, implementan
 la misma interfaz `DiscoveryProvider` y ya están conectadas en

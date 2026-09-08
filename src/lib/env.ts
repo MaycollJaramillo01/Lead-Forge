@@ -13,6 +13,7 @@ const serverEnvSchema = z.object({
   LEAD_AUDIT_LIMIT: z.coerce.number().int().min(0).max(50).optional().default(20),
   SCRAPE_DEDUP_DAYS: z.coerce.number().int().min(0).optional().default(30),
   SCRAPE_TASK_CONCURRENCY: z.coerce.number().int().min(1).optional().default(6),
+  PERSISTENT_SOURCE_FALLBACK_THRESHOLD: z.coerce.number().int().min(0).optional().default(15),
   DAILY_NICHE_MARKETS: z.coerce.number().int().min(1).optional().default(5),
   DAILY_NICHE_INDUSTRIES: z.coerce.number().int().min(1).optional().default(4),
 

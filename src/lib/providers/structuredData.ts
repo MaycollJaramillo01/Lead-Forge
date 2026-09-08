@@ -95,7 +95,9 @@ export function extractJsonLdBusinesses(html: string, pageUrl: string): Structur
     out.push({
       name,
       phone: telephone,
-      website: String(obj.url ?? pageUrl).trim(),
+      // The directory page is not the business's website. Treat it as source
+      // provenance only when schema.org does not publish an explicit URL.
+      website: String(obj.url ?? "").trim(),
       address: String(addr.streetAddress ?? "").trim(),
       city: String(addr.addressLocality ?? "").trim(),
       state: String(addr.addressRegion ?? "").trim(),
@@ -116,7 +118,7 @@ export function extractHCardBusinesses(html: string, pageUrl: string): Structure
     const name = card.find(".p-name").first().text().trim() || card.find(".p-org").first().text().trim();
     if (!name) return;
     const href = card.find(".u-url").first().attr("href");
-    let website = pageUrl;
+    let website = "";
     if (href) {
       try {
         website = new URL(href, pageUrl).toString();
@@ -318,17 +320,18 @@ const DEFAULT_STRUCTURED_DATA_SOURCES: StructuredDataSeed[] = [
 export const structuredDataProvider: DiscoveryProvider = {
   name: "structured_data",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
+    if (!p.city && !p.state && !p.zip) return [];
     const configured = [...DEFAULT_STRUCTURED_DATA_SOURCES, ...parseJsonArrayEnv<StructuredDataSeed>("STRUCTURED_DATA_SOURCES")];
     const seeds = configured.filter((seed) => {
-      const cityOk = !seed.city || !p.city || seed.city.toLowerCase() === p.city.toLowerCase();
-      const stateOk = !seed.state || !p.state || seed.state.toLowerCase() === p.state.toLowerCase();
+      const cityOk = !seed.city || Boolean(p.city && seed.city.toLowerCase() === p.city.toLowerCase());
+      const stateOk = !seed.state || Boolean(p.state && seed.state.toLowerCase() === p.state.toLowerCase());
       return (seed.url || seed.sitemapRoot || seed.chamberHost) && cityOk && stateOk;
     });
     if (!seeds.length) return [];
 
-    const pageUrls = new Set<string>();
+    const pageUrls = new Map<string, StructuredDataSeed>();
     for (const seed of seeds) {
-      if (seed.url) pageUrls.add(seed.url);
+      if (seed.url) pageUrls.set(seed.url, seed);
 
       if (seed.chamberHost) {
         // El path del índice varía por cámara; se prueban ambos y se usa el
@@ -338,7 +341,7 @@ export const structuredDataProvider: DiscoveryProvider = {
           await logUsage({ provider: "structured_data", endpoint: "chamber_index", httpStatus: index ? 200 : 0 });
           if (!index) continue;
           const categories = extractChamberCategoryUrls(index.body, index.finalUrl);
-          categories.slice(0, MAX_CHAMBER_CATEGORIES).forEach((u) => pageUrls.add(u));
+          categories.slice(0, MAX_CHAMBER_CATEGORIES).forEach((u) => pageUrls.set(u, seed));
           if (categories.length) break;
         }
       }
@@ -350,11 +353,13 @@ export const structuredDataProvider: DiscoveryProvider = {
       if (!sitemap) continue;
       const urls = extractSitemapUrls(sitemap.body);
       const matched = urls.filter((u) => LISTING_PATH_HINTS.some((hint) => u.toLowerCase().includes(hint)));
-      (matched.length ? matched : urls).slice(0, MAX_SITEMAP_URLS_PER_ROOT).forEach((u) => pageUrls.add(u));
+      (matched.length ? matched : urls)
+        .slice(0, MAX_SITEMAP_URLS_PER_ROOT)
+        .forEach((u) => pageUrls.set(u, seed));
     }
 
     const leads: NormalizedLead[] = [];
-    for (const url of pageUrls) {
+    for (const [url, seed] of pageUrls) {
       const page = await fetchPublicPage(url);
       await logUsage({ provider: "structured_data", endpoint: "page", httpStatus: page ? 200 : 0 });
       if (page) {
@@ -366,6 +371,11 @@ export const structuredDataProvider: DiscoveryProvider = {
         for (const business of businesses) {
           const industrySlug = resolveIndustrySlug(business, p.industry);
           if (!industrySlug) continue;
+          const evidencedCity = business.city || seed.city || "";
+          const evidencedState = business.state || seed.state || "";
+          if (p.city && (!evidencedCity || evidencedCity.toLowerCase() !== p.city.toLowerCase())) continue;
+          if (p.state && (!evidencedState || evidencedState.toLowerCase() !== p.state.toLowerCase())) continue;
+          if (p.zip && (!business.zip || business.zip.replace(/\s+/g, "").toLowerCase() !== p.zip.replace(/\s+/g, "").toLowerCase())) continue;
           leads.push(toLead(business, industrySlug, p.country ?? "US"));
         }
       }

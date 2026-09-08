@@ -263,6 +263,12 @@ describe("structuredDataProvider", () => {
     expect(leads).toEqual([]);
   });
 
+  it("does not leak a city-scoped seed into a ZIP-only task", async () => {
+    const leads = await structuredDataProvider.discover({ industry: "roofing", zip: "75201" });
+    expect(fetchPublicPage).not.toHaveBeenCalled();
+    expect(leads).toEqual([]);
+  });
+
   it("merges an env-configured seed on top of the default", async () => {
     vi.stubEnv(
       "STRUCTURED_DATA_SOURCES",

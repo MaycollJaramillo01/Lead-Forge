@@ -78,6 +78,7 @@ export const chamberDirectoryProvider: DiscoveryProvider = {
       industry: p.industry,
       city: p.city,
       state: p.state,
+      zip: p.zip,
       country: p.country,
     });
   },

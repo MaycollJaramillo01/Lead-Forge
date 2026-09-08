@@ -1,6 +1,6 @@
 # Data retention and source policy
 
-Last reviewed: 2026-07-29.
+Last reviewed: 2026-09-08.
 
 ## Persistent discovery sources
 
@@ -9,12 +9,20 @@ permit the product's intended use. Each record keeps its source and task
 association. Operators must verify the source and business status before any
 commercial outreach.
 
-OpenStreetMap is the primary persistent discovery source. LeadForge displays
-the required OpenStreetMap attribution and treats the data under the ODbL.
-Geoapify results are persisted only under the configured plan's applicable
-terms and attribution requirements. A public telephone link may also be
-collected from the business's official website when `robots.txt` permits the
-homepage audit.
+Persistent sources are selected by market and industry. OpenStreetMap is the
+primary source for dense categories; US trades with weak OSM coverage are
+routed first to establishment-level chambers, licensing registries, configured
+business feeds, structured public directories and Geoapify, with OSM as a
+fallback. LeadForge displays the required OpenStreetMap attribution and treats
+the data under the ODbL. Geoapify results are persisted only under the
+configured plan's applicable terms and attribution requirements. Public phone
+numbers may also be collected from the business's official website when
+`robots.txt` permits the homepage audit.
+
+Candidates are resolved as entities using source identifiers, normalized
+phones, domains, addresses and conservative name similarity within the same
+locality. Complementary fields and per-source provenance are merged into the
+surviving entity; captures are not reduced to one arbitrary winner row.
 
 Phone-required searches save only records with a non-empty normalized business
 name and public phone number. `task_leads` stores immutable name, phone, source,
@@ -28,6 +36,10 @@ Google Places results are displayed transiently. They are not written to the
 The API key remains server-only. The "best opportunity" screen starts a
 separate persistent OpenStreetMap/official-site search alongside the live
 Google explorer; Google content is never copied into that persistent task.
+The ingestion boundary also rejects `google_places` records fail-closed, even
+if an internal caller accidentally sends one to a persistent task. This policy
+does not delete historical rows automatically; legacy cleanup is a separate,
+explicitly approved data operation.
 
 Official references:
 

@@ -83,11 +83,8 @@ model smartlead_sync_runs {
   @@index([workspace_id], map: "idx_smartlead_sync_runs_workspace")
 }
 
-/// Índice único parcial gestionado en SQL, no expresable en Prisma:
-/// `leads_workspace_dedupe_key_unique ON (workspace_id, dedupe_key)
-/// WHERE dedupe_key IS NOT NULL`. Es lo que hace que el dedupe sea POR
-/// SUBCUENTA; no lo reemplaces por un @@unique global (ver la migración
-/// 20260806000000, que arregla exactamente esa fuga entre clientes).
+/// Los índices únicos parciales de dedupe_key (legado) y entity_key se
+/// gestionan en SQL porque Prisma no expresa su WHERE. Ambos son por workspace.
 model leads {
   id                               BigInt        @id @default(autoincrement())
   task_id                          String?       @db.Uuid
@@ -115,6 +112,12 @@ model leads {
   email_source_url                 String?
   normalized_name                  String?
   dedupe_key                       String?
+  entity_key                       String?
+  canonical_domain                 String?
+  normalized_address               String?
+  entity_sources                   Json          @default("{}")
+  entity_source_keys               String[]      @default([])
+  entity_resolution_version        Int           @default(1)
   opportunity_score                Int           @default(0)
   website_fit_score                Int           @default(0)
   ads_fit_score                    Int           @default(0)
@@ -172,6 +175,11 @@ model leads {
 
   @@index([workspace_id], map: "idx_leads_workspace")
   @@index([normalized_name], map: "leads_normalized_name")
+  @@index([workspace_id, canonical_domain], map: "idx_leads_workspace_domain")
+  @@index([workspace_id, phone_e164], map: "idx_leads_workspace_phone")
+  @@index([workspace_id, normalized_address], map: "idx_leads_workspace_address")
+  @@index([workspace_id, normalized_name, postal_code], map: "idx_leads_workspace_name_postal")
+  @@index([entity_source_keys], type: Gin, map: "idx_leads_entity_source_keys")
   @@index([opportunity_score(sort: Desc), created_at(sort: Desc)], map: "leads_opportunity_rank")
   @@index([pain_score(sort: Desc), created_at(sort: Desc)], map: "idx_leads_pain_score")
   @@index([priority], map: "idx_leads_priority")
@@ -213,6 +221,7 @@ model scrape_tasks {
   keyword          String
   location         String
   sources          String[]     @default([])
+  source_stats     Json?
   notes            String?
   status           String?      @default("queued")
   leads_count      Int?         @default(0)

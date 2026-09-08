@@ -121,11 +121,15 @@ export async function scrapeDirectorySource(source: DirectorySource, providerNam
 export async function discoverFromDirectorySources(
   sources: DirectorySource[],
   providerName: string,
-  params: { industry: string; city?: string; state?: string; country?: SupportedCountry },
+  params: { industry: string; city?: string; state?: string; zip?: string; country?: SupportedCountry },
 ): Promise<NormalizedLead[]> {
+  if (!params.city && !params.state && !params.zip) return [];
   const matching = sources.filter((s) => {
-    const cityOk = !s.city || !params.city || s.city.toLowerCase() === params.city.toLowerCase();
-    const stateOk = !s.state || !params.state || s.state.toLowerCase() === params.state.toLowerCase();
+    // A location-scoped directory cannot satisfy a ZIP/coordinate-only task:
+    // without a matching city/state there is no evidence it is inside the
+    // requested area. Unscoped sources remain available globally.
+    const cityOk = !s.city || Boolean(params.city && s.city.toLowerCase() === params.city.toLowerCase());
+    const stateOk = !s.state || Boolean(params.state && s.state.toLowerCase() === params.state.toLowerCase());
     return s.id && s.listUrl && s.rowSelector && s.nameSelector && cityOk && stateOk;
   });
 
@@ -135,6 +139,11 @@ export async function discoverFromDirectorySources(
     const entries = await scrapeDirectorySource(source, providerName);
     for (const entry of entries) {
       if (!industryMatchesText(params.industry, entry.category, entry.name)) continue;
+      const evidencedCity = entry.city || source.city || "";
+      const evidencedState = entry.state || source.state || "";
+      if (params.city && (!evidencedCity || evidencedCity.toLowerCase() !== params.city.toLowerCase())) continue;
+      if (params.state && (!evidencedState || evidencedState.toLowerCase() !== params.state.toLowerCase())) continue;
+      if (params.zip && (!entry.zip || entry.zip.replace(/\s+/g, "").toLowerCase() !== params.zip.replace(/\s+/g, "").toLowerCase())) continue;
       leads.push({
         source: providerName,
         source_id: entry.detailUrl || `${source.id}:${entry.name}:${entry.zip}`,

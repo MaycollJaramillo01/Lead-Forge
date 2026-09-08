@@ -101,6 +101,14 @@ describe("discoverFromDirectorySources", () => {
     expect(fetchPublicPage).not.toHaveBeenCalled();
   });
 
+  it("does not use a city-scoped source for a ZIP-only task", async () => {
+    const leads = await discoverFromDirectorySources([SOURCE], "chamber_directory", {
+      industry: "roofing",
+    });
+    expect(leads).toEqual([]);
+    expect(fetchPublicPage).not.toHaveBeenCalled();
+  });
+
   it("drops rows whose category/name don't match the requested industry", async () => {
     const leads = await discoverFromDirectorySources([SOURCE], "chamber_directory", {
       industry: "dental",

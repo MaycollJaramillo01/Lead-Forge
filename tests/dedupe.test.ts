@@ -42,15 +42,41 @@ function lead(overrides: Partial<NormalizedLead> = {}): NormalizedLead {
 
 const WS = "11111111-1111-4111-8111-111111111111";
 
+function stored(prepared: ReturnType<typeof prepareLead>, overrides: Record<string, unknown> = {}) {
+  return {
+    id: "1",
+    entity_key: prepared.entityKey,
+    dedupe_key: prepared.entityKey,
+    source: prepared.raw.source,
+    name: prepared.raw.business_name,
+    source_metadata: { sourceId: prepared.raw.source_id },
+    entity_sources: { [prepared.raw.source]: prepared.raw.source_id },
+    phone_e164: prepared.normalizedPhone || null,
+    website: prepared.normalizedWebsite || null,
+    address: prepared.raw.address,
+    city: prepared.raw.city,
+    region: prepared.raw.state,
+    postal_code: prepared.normalizedZip,
+    country: prepared.raw.country,
+    last_seen_at: new Date(),
+    stored_sin_telefono: !prepared.normalizedPhone,
+    stored_sin_web: !prepared.normalizedWebsite,
+    stored_sin_email: !prepared.raw.email,
+    ...overrides,
+  };
+}
+
 describe("excludeRecentlySeen: fusión en vez de descarte", () => {
   beforeEach(() => sqlMock.mockReset());
 
   it("conserva la recaptura que trae el teléfono que el registro guardado no tiene", async () => {
     const withPhone = prepareLead(lead({ phone: "(214) 555-0100" }));
-    sqlMock.mockResolvedValue([{
-      dedupe_key: withPhone.dedupeKey,
-      stored_sin_telefono: true, stored_sin_web: false, stored_sin_email: false,
-    }]);
+    sqlMock.mockResolvedValue([stored(withPhone, {
+      phone_e164: null,
+      stored_sin_telefono: true,
+      stored_sin_web: false,
+      stored_sin_email: false,
+    })]);
     const kept = await excludeRecentlySeen([withPhone], WS);
     expect(kept).toHaveLength(1); // fluye a persistLead, cuyo upsert fusiona
   });
@@ -67,19 +93,17 @@ describe("excludeRecentlySeen: fusión en vez de descarte", () => {
 
   it("descarta la recaptura que no aporta ningún dato nuevo", async () => {
     const bare = prepareLead(lead());
-    sqlMock.mockResolvedValue([{
-      dedupe_key: bare.dedupeKey,
-      stored_sin_telefono: true, stored_sin_web: true, stored_sin_email: true,
-    }]);
+    sqlMock.mockResolvedValue([stored(bare)]);
     expect(await excludeRecentlySeen([bare], WS)).toHaveLength(0);
   });
 
   it("descarta la recaptura con teléfono cuando el guardado ya tiene teléfono", async () => {
     const withPhone = prepareLead(lead({ phone: "(214) 555-0100" }));
-    sqlMock.mockResolvedValue([{
-      dedupe_key: withPhone.dedupeKey,
-      stored_sin_telefono: false, stored_sin_web: false, stored_sin_email: false,
-    }]);
+    sqlMock.mockResolvedValue([stored(withPhone, {
+      stored_sin_telefono: false,
+      stored_sin_web: false,
+      stored_sin_email: false,
+    })]);
     expect(await excludeRecentlySeen([withPhone], WS)).toHaveLength(0);
   });
 

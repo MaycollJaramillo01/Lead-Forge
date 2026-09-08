@@ -1,6 +1,7 @@
 import { getSql } from "@/lib/db";
 import { inngest } from "@/lib/inngest/client";
 import type { SupportedCountry } from "@/lib/providers/types";
+import { buildDiscoveryPlan } from "@/lib/providers/routing";
 import { getDefaultWorkspaceId } from "@/lib/workspaces";
 
 export type ScrapeProvider = "overpass" | "latino_construction";
@@ -52,12 +53,23 @@ export async function enqueueScrapeTask(input: ScrapeTaskPayload): Promise<strin
     : input.provider === "latino_construction"
     ? "construction · mercado latino prioritario"
     : input.industry;
+  const plan = buildDiscoveryPlan({
+    industry: input.industry,
+    country: input.country ?? "US",
+    city: input.city,
+    state: input.state,
+    zip: input.zip,
+    center: input.centerLat != null && input.centerLon != null
+      ? { lat: input.centerLat, lon: input.centerLon }
+      : undefined,
+    radiusKm: input.radiusKm,
+  });
   const rows = await sql`
     INSERT INTO scrape_tasks (
       keyword, location, provider, status, sources, request_payload, workspace_id
     ) VALUES (
       ${keyword}, ${location}, ${input.provider}, 'queued',
-      ARRAY['openstreetmap', 'geoapify'], ${JSON.stringify({ ...input, workspaceId })}::jsonb,
+      ${plan.allSources}, ${JSON.stringify({ ...input, workspaceId })}::jsonb,
       ${workspaceId}
     )
     RETURNING id

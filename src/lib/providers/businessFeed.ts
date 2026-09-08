@@ -72,7 +72,18 @@ const MAX_ITEMS_PER_FEED = 20;
 export const businessFeedProvider: DiscoveryProvider = {
   name: "business_feed",
   async discover(p: DiscoveryParams): Promise<NormalizedLead[]> {
-    const feeds = parseJsonArrayEnv<BusinessFeedSource>("BUSINESS_FEED_SOURCES").filter((f) => f.url);
+    // Feed items rarely carry coordinates. Only a feed explicitly scoped to
+    // the requested city/state is admissible; ZIP/coordinate-only tasks cannot
+    // prove that a feed item is inside their boundary.
+    const feeds = parseJsonArrayEnv<BusinessFeedSource>("BUSINESS_FEED_SOURCES").filter((feed) =>
+      Boolean(
+        feed.url &&
+        p.city &&
+        feed.city &&
+        feed.city.toLowerCase() === p.city.toLowerCase() &&
+        (!p.state || Boolean(feed.state && feed.state.toLowerCase() === p.state.toLowerCase())),
+      )
+    );
     if (!feeds.length) return [];
 
     const leads: NormalizedLead[] = [];
@@ -88,7 +99,7 @@ export const businessFeedProvider: DiscoveryProvider = {
 
         let phone = "";
         let address = "";
-        let website = item.link;
+        let website = "";
         if (item.link) {
           const detail = await fetchPublicPage(item.link);
           await logUsage({ provider: "business_feed", endpoint: "item", httpStatus: detail ? 200 : 0 });
